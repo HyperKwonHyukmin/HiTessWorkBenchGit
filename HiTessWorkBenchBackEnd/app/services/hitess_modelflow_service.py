@@ -357,12 +357,21 @@ def detect_edited_artifacts(output_dir: str) -> dict:
         return result
 
     bdf_files  = sorted(glob.glob(os.path.join(edited_dir, "*.bdf")),  key=os.path.getmtime, reverse=True)
+    # 편집 모델 JSON 만 고른다. 엔진 기록 파일(00_Review.json 등 '00_' 로 시작)은 모델이 아니다 —
+    # 엔진이 00_Review.json 을 모델 JSON 보다 늦게 써서 수정 시각 순으로 고르면 검토 파일이 잡혔다(2026-11-26).
     json_files = sorted(
         (f for f in glob.glob(os.path.join(edited_dir, "*.json"))
          if os.path.basename(f) not in ("apply-trace.json",)
+            and not os.path.basename(f).startswith("00_")
             and not os.path.basename(f).endswith("_results.json")),
         key=os.path.getmtime, reverse=True,
     )
+    # BDF 와 같은 이름의 JSON 이 편집 모델이다(엔진 apply-edit-intent 가 같은 baseName 으로 쓴다).
+    if bdf_files:
+        stem = os.path.splitext(os.path.basename(bdf_files[0]))[0]
+        same = [f for f in json_files if os.path.splitext(os.path.basename(f))[0] == stem]
+        if same:
+            json_files = same + [f for f in json_files if f not in same]
     trace_path = os.path.join(edited_dir, "apply-trace.json")
 
     if bdf_files:                          result["edited_bdf_path"]  = bdf_files[0]

@@ -48,7 +48,7 @@ import {
 const VIEWER_ID = 'model-studio';
 // 2. Model Builder Studio 카드가 설치본과 비교할 Workbench 기준 버전.
 // Studio 패키지 배포 시 model-studio package.json/manifest 버전과 함께 갱신한다.
-const MODEL_BUILDER_STUDIO_VERSION = '0.1.17';
+const MODEL_BUILDER_STUDIO_VERSION = '0.1.20';
 
 // 단계 이름은 '도구'가 아니라 엔지니어가 할 일로 쓴다(Studio 는 2단계에서 쓰는 도구).
 // 상태는 실제 사건으로만 바뀐다 — 1: 실행 성공, 2: 판정 통과·검토 확인·편집 적용, 3: BDF 받기·후속 해석 전달.
@@ -2954,6 +2954,7 @@ const ModelBuilderWorkspace = memo(function ModelBuilderWorkspace({
   }, [refreshEditStatus, startApplyEditJob, pollEditJobInBackground, editApplying, showToast]);
 
   // ── edit-status 가 갱신되면 apply-trace.json + edited final json 자동 로드 ──
+  // 다시 적용해도 경로는 같다(edited/ 를 지우고 다시 씀) — 편집 BDF 시각이 바뀌면 다시 읽어야 판정이 새 편집본을 본다.
   useEffect(() => {
     if (!editStatus?.apply_trace_path) { setEditTrace(null); return; }
     let cancelled = false;
@@ -2961,7 +2962,7 @@ const ModelBuilderWorkspace = memo(function ModelBuilderWorkspace({
       .then(d => { if (!cancelled) setEditTrace(d); })
       .catch(e => { if (!cancelled) setEditError(`apply-trace 로드 실패: ${e.message}`); });
     return () => { cancelled = true; };
-  }, [editStatus?.apply_trace_path]);
+  }, [editStatus?.apply_trace_path, editStatus?.edited_bdf_mtime]);
 
   useEffect(() => {
     if (!editStatus?.edited_json_path) { setEditedSummary(null); return; }
@@ -2970,7 +2971,7 @@ const ModelBuilderWorkspace = memo(function ModelBuilderWorkspace({
       .then(d => { if (!cancelled) setEditedSummary(d); })
       .catch(() => { if (!cancelled) setEditedSummary(null); });
     return () => { cancelled = true; };
-  }, [editStatus?.edited_json_path]);
+  }, [editStatus?.edited_json_path, editStatus?.edited_bdf_mtime]);
 
   // ── 결과 폴더가 바뀌면 edit-status 한 번 갱신 (페이지 재진입 시 복원) ──
   useEffect(() => {
