@@ -7,9 +7,6 @@ import {
   SlidersHorizontal,
   Wrench,
   FolderOpen,
-  Megaphone,
-  Lightbulb,
-  BookOpen,
   Settings,
   BarChart3,
   FolderSearch,
@@ -17,7 +14,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldAlert,
-  Download,
   History,
   ClipboardList,
 } from 'lucide-react';
@@ -40,9 +36,14 @@ function Sidebar({ isCollapsed, toggleSidebar, isAdmin, currentMenu, onNavigate,
 
   const menuItems = useMemo(() => {
     const items = [
+      // 맨 위 묶음은 이름 없이 둔다 — 항목 두 개짜리 묶음 이름은 정보 없이 줄만 차지한다.
+      // 공지, 요청, 가이드, 다운로드는 Hi-TESS 메인 페이지로 옮겼다(2026-11-30). 공지와 요청 관리는 관리자 웹 콘솔에 남아 있다.
       {
-        category: "WORKBENCH",
-        items: [{ icon: Home, label: "Dashboard" }]
+        category: null,
+        items: [
+          { icon: Home, label: "Dashboard" },
+          { icon: FolderOpen, label: "My Projects" },
+        ]
       },
       {
         category: "ANALYSIS",
@@ -51,20 +52,9 @@ function Sidebar({ isCollapsed, toggleSidebar, isAdmin, currentMenu, onNavigate,
           { icon: PenTool, label: "Interactive Apps" },
           { icon: SlidersHorizontal, label: "Parametric Apps" },
           { icon: Wrench, label: "Productivity Apps" },
-          { icon: FolderOpen, label: "My Projects" },
         ]
       }
     ];
-
-    items.push({
-      category: "SUPPORT & COMMUNITY",
-      items: [
-        { icon: Megaphone, label: "Notice & Updates" },
-        { icon: Lightbulb, label: "User Requests" },
-        { icon: BookOpen, label: "User Guide" },
-        { icon: Download, label: "Download Center" },
-      ]
-    });
 
     if (isAdmin) {
       items.push({
@@ -134,8 +124,8 @@ function Sidebar({ isCollapsed, toggleSidebar, isAdmin, currentMenu, onNavigate,
 
       <nav className="flex-1 overflow-y-auto pt-5 pb-2 sidebar-scrollbar" aria-label="Primary navigation">
         {menuItems.map((section, idx) => (
-          <div key={section.category} className="mb-4">
-            {!isCollapsed && (
+          <div key={section.category ?? `section-${idx}`} className="mb-4">
+            {!isCollapsed && section.category && (
               <div className={`px-6 mb-2 text-[10px] font-black uppercase tracking-wider ${
                 section.category === "ADMINISTRATION" ? "text-slate-300/90" : "text-slate-400/90"
               }`}>

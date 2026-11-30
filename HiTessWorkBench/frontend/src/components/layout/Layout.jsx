@@ -102,10 +102,6 @@ export default function Layout({
     { label: 'Parametric Apps', menu: 'Parametric Apps' },
     { label: 'Productivity Apps', menu: 'Productivity Apps' },
     { label: 'My Projects', menu: 'My Projects' },
-    { label: 'Notice & Updates', menu: 'Notice & Updates' },
-    { label: 'User Requests', menu: 'User Requests' },
-    { label: 'User Guide', menu: 'User Guide' },
-    { label: 'Download Center', menu: 'Download Center' },
     // 개인 환경설정 — 헤더 사용자 블록과 같은 화면. 한글 검색어로도 찾히게 keywords 를 붙인다.
     { label: 'My Settings', menu: 'My Settings', keywords: '내 설정 환경설정 시작 화면 알림 수신 즐겨찾기 초기화' },
     ...(userInfo.is_admin ? [

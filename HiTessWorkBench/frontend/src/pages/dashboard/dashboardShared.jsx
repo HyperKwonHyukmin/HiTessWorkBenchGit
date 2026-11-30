@@ -6,7 +6,7 @@ import React, { Fragment, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Dialog, Transition } from '@headlessui/react';
 import {
-  ChevronRight, Clock, Layers, Loader2, Map as MapIcon, Maximize2, Megaphone, Pin, Play, Rocket, Server, Sparkles, Wrench, X,
+  Clock, Layers, Loader2, Map as MapIcon, Maximize2, Megaphone, Pin, Play, Rocket, Server, Sparkles, Wrench, X,
 } from 'lucide-react';
 import { getNotices } from '../../api/admin';
 import { getVideos, issueVideoTicket } from '../../api/videos';
@@ -203,8 +203,8 @@ export const VideoPlayerModal = ({ isOpen, onClose }) => {
 // pinnedWithinDays: 지정하면 그 기간보다 오래된 고정 공지는 맨 앞 자리를 잃고 날짜순에 섞인다
 // (관리자가 고정 해제를 잊으면 몇 달 지난 안내가 첫 화면을 차지해 앱이 방치된 것처럼 보인다).
 // hideAfterDays: 지정하면 모든 공지가 그 기간보다 오래됐을 때 줄 자체를 숨긴다 — 넉 달 지난 안내 한 줄이
-// 첫 화면에 남아 있으면 오히려 방치된 앱처럼 보인다. 공지 목록은 사이드바 'Notice & Updates' 에 그대로 있다.
-export const NoticeStrip = ({ onOpenDetail, onOpenList, newWithinDays = null, pinnedWithinDays = null, hideAfterDays = null }) => {
+// 첫 화면에 남아 있으면 오히려 방치된 앱처럼 보인다. 전체 공지 목록은 Hi-TESS 메인 페이지로 옮겼다(2026-11-30).
+export const NoticeStrip = ({ onOpenDetail, newWithinDays = null, pinnedWithinDays = null, hideAfterDays = null }) => {
   const [notices, setNotices] = useState([]);
   const [lastSeenId, setLastSeenId] = useState(0);
 
@@ -261,12 +261,6 @@ export const NoticeStrip = ({ onOpenDetail, onOpenList, newWithinDays = null, pi
     if (current) onOpenDetail(current);
   };
 
-  const handleOpenAll = (e) => {
-    e.stopPropagation();
-    markAsSeen();
-    onOpenList();
-  };
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -277,7 +271,6 @@ export const NoticeStrip = ({ onOpenDetail, onOpenList, newWithinDays = null, pi
     >
       {/* 좌측 컬러 스트라이프·글로우 제거 — 아이콘·타입 칩으로 구분 */}
       <div className="relative flex items-center gap-2.5 px-3.5 py-2">
-        {/* 공지 열기 버튼과 전체보기 버튼을 나란히 둔다(버튼 안에 버튼을 넣지 않음) */}
         <button
           type="button"
           onClick={handleOpenCurrent}
@@ -335,20 +328,6 @@ export const NoticeStrip = ({ onOpenDetail, onOpenList, newWithinDays = null, pi
           </motion.div>
         </div>
         </button>
-
-        {/* 우측 CTA */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleOpenAll}
-            title="전체 공지 목록으로 이동"
-            aria-label="전체 공지 목록으로 이동"
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-blue-600 px-2 py-1.5 rounded-md hover:bg-blue-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <span className="hidden md:inline">전체보기</span>
-            <ChevronRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
-          </button>
-        </div>
       </div>
     </motion.div>
   );

@@ -108,7 +108,7 @@ export default function GuideButton({
           setContent(match.content);
         } else {
           setTitle(guideTitle);
-          setContent('해당 가이드를 찾을 수 없습니다.\nUser Guide 메뉴에서 전체 가이드를 확인하세요.');
+          setContent('해당 가이드를 찾을 수 없습니다.');
         }
       }
     } catch {

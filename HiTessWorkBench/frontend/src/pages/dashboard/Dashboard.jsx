@@ -135,7 +135,7 @@ const LinkButton = ({ onClick, children }) => (
 
 // ─────────────────────────────────────────────────────────────── 인사 줄
 
-const ResourceMenu = ({ onGuide, onUserGuide, onIntro, onRoadmap, onVideo, onNewsletter }) => {
+const ResourceMenu = ({ onGuide, onIntro, onRoadmap, onVideo, onNewsletter }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -154,7 +154,6 @@ const ResourceMenu = ({ onGuide, onUserGuide, onIntro, onRoadmap, onVideo, onNew
   const groups = [
     [
       { icon: Compass, label: '대시보드 사용법', onClick: onGuide },
-      { icon: BookOpen, label: '앱별 사용자 가이드', onClick: onUserGuide },
     ],
     [
       { icon: Layers, label: 'HiTESS WorkBench 소개', onClick: onIntro },
@@ -222,7 +221,7 @@ const GUIDE_STEPS = [
   },
 ];
 
-const DashboardGuide = ({ onClose, onUserGuide }) => (
+const DashboardGuide = ({ onClose }) => (
   <section aria-labelledby="dashboard-guide-title" className="rounded-2xl border border-blue-200 bg-blue-50/50 px-5 py-4">
     <div className="mb-3 flex items-center justify-between gap-3">
       <h2 id="dashboard-guide-title" className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
@@ -230,13 +229,6 @@ const DashboardGuide = ({ onClose, onUserGuide }) => (
         대시보드 사용법
       </h2>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={onUserGuide}
-          className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-        >
-          앱별 사용자 가이드 <ChevronRight size={14} />
-        </button>
         <button
           type="button"
           onClick={onClose}
@@ -1325,7 +1317,6 @@ export default function Dashboard() {
             </button>
             <ResourceMenu
               onGuide={() => setGuideRequested(true)}
-              onUserGuide={() => setCurrentMenu('User Guide')}
               onIntro={() => setModal('intro')}
               onRoadmap={() => setModal('roadmap')}
               onVideo={() => setModal('video')}
@@ -1341,12 +1332,11 @@ export default function Dashboard() {
         pinnedWithinDays={30}
         hideAfterDays={60}
         onOpenDetail={(n) => setNotice(n)}
-        onOpenList={() => setCurrentMenu('Notice & Updates')}
       />
       {/* 새 기능 안내 — 최근 30일 업데이트 안내(서버 /updates). 없으면 그리지 않는다 */}
       <UpdateNoticeStrip />
 
-      {showGuide && <DashboardGuide onClose={closeGuide} onUserGuide={() => setCurrentMenu('User Guide')} />}
+      {showGuide && <DashboardGuide onClose={closeGuide} />}
 
       {/* ── 새 해석 시작 | 내 작업 — 아래 줄과 같은 5 : 7 격자 ──
           좁은 창(한 칸 배치)에서 확인할 실패가 있으면 '내 작업'을 위로 올린다 — 실패 카드가 첫 화면 밖으로 밀리지 않게 */}
@@ -1572,7 +1562,6 @@ export default function Dashboard() {
           isOpen={!!notice}
           notice={notice}
           onClose={() => setNotice(null)}
-          primaryAction={{ label: '전체 공지 보기', onClick: () => setCurrentMenu('Notice & Updates'), icon: <ChevronRight size={14} /> }}
         />
         <NewsletterArchiveModal isOpen={modal === 'newsletter'} onClose={() => setModal(null)} />
         {modal === 'logbook' && <LogbookModal isOpen onClose={() => setModal(null)} showToast={showToast} />}

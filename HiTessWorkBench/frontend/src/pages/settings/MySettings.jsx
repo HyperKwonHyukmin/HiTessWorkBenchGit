@@ -24,8 +24,6 @@ const BASE_MENUS = [
   { menu: 'Interactive Apps',  label: 'Interactive Apps' },
   { menu: 'Parametric Apps',   label: 'Parametric Apps' },
   { menu: 'Productivity Apps', label: 'Productivity Apps' },
-  { menu: 'Notice & Updates',  label: 'Notice & Updates' },
-  { menu: 'User Guide',        label: 'User Guide' },
 ];
 
 const ADMIN_MENU_ITEMS = [

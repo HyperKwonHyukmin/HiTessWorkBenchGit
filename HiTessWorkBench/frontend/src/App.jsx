@@ -41,12 +41,8 @@ const MyProjects = lazy(() => import('./pages/analysis/MyProjects'));
 const NewAnalysis = lazy(() => import('./pages/analysis/NewAnalysis'));
 const SimpleBeamAssessmentPage = lazy(() => import('./pages/analysis/SimpleBeamAssessmentPage'));
 const InteractiveApps = lazy(() => import('./pages/analysis/InteractiveApps'));
-const NoticeBoard = lazy(() => import('./pages/Support/NoticeBoard'));
-const UserGuide = lazy(() => import('./pages/Support/UserGuide'));
 const TrussAnalysis = lazy(() => import('./pages/analysis/TrussAnalysis'));
 const TrussAssessment = lazy(() => import('./pages/analysis/TrussAssessment'));
-const UserRequests = lazy(() => import('./pages/Support/UserRequests'));
-const DownloadCenter = lazy(() => import('./pages/Support/DownloadCenter'));
 const UserManagement = lazy(() => import('./pages/Administration/UserManagement'));
 const SystemSettings = lazy(() => import('./pages/Administration/SystemSettings'));
 const AnalysisManagement = lazy(() => import('./pages/Administration/AnalysisManagement'));
@@ -182,7 +178,6 @@ function AppInner() {
     const KNOWN = new Set([
       'Dashboard', 'My Projects',
       'File-Based Apps', 'Interactive Apps', 'Parametric Apps', 'Productivity Apps',
-      'Notice & Updates', 'User Guide',
       // 관리자 메뉴는 위에서 걸러졌음
       'User Management', 'Analysis Management', 'All Projects', 'System Management', 'Usage Reports',
       'App Settings', 'App Community', 'API Apps', 'History', 'Update History', 'Development History',
@@ -634,11 +629,6 @@ function AppInner() {
       case 'Component Wizard':
       case 'Simple Beam Assessment':
       case 'Simple Beam Analyzer': return <SimpleBeamAssessmentPage />;
-      case 'Notice & Updates': return <NoticeBoard />;
-      case 'Feature Requests':
-      case 'User Requests': return <UserRequests />;
-      case 'User Guide': return <UserGuide />;
-      case 'Download Center': return <DownloadCenter />;
       // 개인 환경설정(사용자 공통) — 관리자 메뉴 앞에 둔다.
       case 'My Settings': return <MySettings />;
       case 'User Management': return <UserManagement />;
