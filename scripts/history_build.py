@@ -87,6 +87,7 @@ def main():
     # Studio 버전핀 줄(번호 앞에 studio 가 나옴)과 studio-release 는 뺀다.
     ver_re = re.compile(r'v?(\d+)\.(\d+)\.(\d+)')
     minor_first, month_range, latest = {}, {}, (0, 0, 0)
+    released = set()  # 배포한 버전 번호(같은 번호 커밋이 여럿이어도 한 번)
     for d, s in by_group['wb'].values():
         low = s.lower()
         if 'studio-release' in low or not ('release' in low or re.search(r'버전\s*v?\d+\.\d+\.\d+', s)):
@@ -96,6 +97,7 @@ def main():
             continue
         v = tuple(int(x) for x in m.groups())
         latest = max(latest, v)
+        released.add(v)
         mk = v[:2]
         if mk not in minor_first or d < minor_first[mk]:
             minor_first[mk] = d
@@ -112,6 +114,7 @@ def main():
         'versions': [[f'v{a}.{b}', d] for (a, b), d in sorted(minor_first.items())],
         'monthVersions': {k: [fmt(lo), fmt(hi)] for k, (lo, hi) in sorted(month_range.items())},
         'latest': fmt(latest),
+        'releases': len(released),
         'totals': {k: len(v) for k, v in by_group.items()},
     }
     path = os.path.join(OUT_DIR, 'data.auto.js')
