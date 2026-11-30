@@ -35,6 +35,15 @@ exe 없이 회사 PC 크롬에서 관리자 화면을 쓴다(사용자 본인 �
 - 스트림덱 열쇠 = `.env ADMIN_CONSOLE_STREAMDECK_KEY_SHA256`(해시만, 헤더 `X-Admin-Console-Key`, 숫자 하나만 읽힘). 플러그인 = claude-control `deck/streamdeck-plugin` `WB Sign-ups`.
 - **LB New 키 (2026-11-18)** — 내가 마지막으로 확인한 뒤 다른 사람이 LogBook 에 올린 묶음 수. 스트림덱 → `GET /api/admin-console/logbook-new?since=`(같은 열쇠, 열쇠 요청엔 묶음 이름 안 줌) → LogBook `GET /api/integration/new-uploads`(서버끼리, LogBook 은 평문이라 스트림덱이 직접 안 감). 두 번 누름 = LogBook 열기 + 확인 시각 저장. LogBook `received_at` 은 올리기 시작 시각이라 확인 시각을 올리는 중인 묶음의 시작(`uploading_since`)까지 당긴다. 상세 = 계획 문서 'LB New'. 반영 = LogBook 먼저 → WorkBench 재시작 → Stream Deck 재시작.
 
+### 서버 원격 접속자 이름 — 헤더 배지 + 스트림덱 RDP 145 키 (2026-11-30, `9dac01a` · 푸시함 · 145 반영 전)
+
+- 145 에는 모두 공용 Windows 계정(`cf40user`, `cf40admin`)으로 들어와 `quser` 이름으로는 누구인지 모른다. 이름은 접속 IP 로 붙인다.
+- 순서(`remote_session_service.apply_workbench_names`): ① 손으로 적은 `HiTessWorkBenchBackEnd/config/remote_ip_owners.txt`(git 미추적, 서버마다 따로) → ② 그 IP 로 가장 최근 WorkBench 에 접속한 사람(`user_presence` 와 `access_sessions` 최근 180일을 함께 보고 마지막 접속 시각으로) → ③ Windows 계정 이름.
+- presence 를 이력보다 앞세우지 말 것 — 로그아웃 없이 닫혀 남은 옛 presence 행이 그 뒤 같은 PC 를 쓴 사람을 이긴다(리뷰 지적, 시험 있음).
+- 두 API(`/api/system/remote-sessions` 헤더 배지, `/api/admin-console/remote-sessions` 스트림덱 키) 모두 적용. 스트림덱 플러그인과 프론트는 안 바뀜.
+- 한계: 공용 PC 이거나 IP 가 바뀌면 틀릴 수 있다. 추정 이름(`ip_owner_source="workbench"`)과 목록 이름이 화면에서 구분되지 않는다. IP 는 `X-Forwarded-For` 를 그대로 믿는다(정상 앱은 안 보냄).
+- 확인 안 함: 145 `git pull` + 재시작 뒤 실제 이름 표시(11-30 실측 `cf40admin` / `10.133.120.106` 이 누구로 바뀌는지). 그대로 계정 이름이면 145 의 `remote_ip_owners.txt` 에 한 줄 더한다.
+
 ### App Settings — App별 서비스 상태·접근 통제 ★API가 403이면 여기부터 확인
 
 관리자가 App을 **개발 중 / 출시 예정 / 점검 중**으로 내리면 해당 App의 화면 진입과 **해석 요청 API가 서버에서 403으로 거부**된다. 원인 불명의 403을 만나면 `app_settings` 테이블부터 볼 것.
