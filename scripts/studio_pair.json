@@ -26,6 +26,8 @@
         "data/findEntity.test.js",
         "data/groupAutoConnect.js",
         "data/groupAutoConnect.test.js",
+        "data/mouseControls.js",
+        "data/mouseControls.test.js",
         { "path": "data/rigidEditColors.js", "also": ["mooring-fitting-studio"] },
         "data/stageDiff.js",
         "data/stageDiff.test.js",

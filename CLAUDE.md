@@ -82,9 +82,11 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | 호선 정규화(대문자, 20자) | C# `FeModel.NormalizeHullNo` | bridge `normalize_hull_no`, 백엔드 `services/hull_no.py`, 프론트 `utils/hullNo.js` | 없음 |
 | 비정상 종료 판정과 문구 | 백엔드 `services/exit_codes.py` | 프론트 `utils/abnormalExit.js` | 프론트 테스트 |
 | 장비 COG 경고 메시지 키 | 엔진 `CheckEquipmentCogDistance` | `utils/modelValidation.js` `parseEquipmentCogFar` (WorkBench, Studio) | 없음 |
+| MB 검토 종류 이름표(승인, 결함) | 엔진 `ReviewCatalog.cs`(00_Review.json 2.0 이 싣고 감) | WorkBench `utils/mbReview.js`, MB Studio `data/reviewData.js`(옛 1.0 결과용 대체값) | `DecisionsOutputTests` 이름표 시험 |
 | 입력 행 제외 사유 문구 | WorkBench `pages/analysis/HiTessModelBuilder.jsx` `REASON_LABELS` | MB Studio `data/excludedRowGhosts.js`, `data/csvRowMapping.js` | 없음 |
 | GMU 구조 해석 판정 | `utils/gmuLiftingVerdict.js` | Electron `viewer:runUnitStructural` status 계산 | 없음 |
 | Unit 권상 보고서 입력 폼 | 프론트 `utils/unitLiftingReport.js`, `UnitLiftingReportDialog` | Studio `unitLiftingReportForm.js`, `UnitStructuralReportDialog` | 없음 |
+| 보고서 파일명의 호선·유닛 추출(`3615-324L0-1`) | 백엔드 `unit_lifting_report/collector._parse_ids` | 프론트 `utils/unitLiftingReport.js` `deriveIds`, MU Studio `utils/unitLiftingReportForm.js` | 세 곳 시험 |
 | 해석 실패 위치 문구(`위치 후보 절점:`) | 백엔드 `services/f06_location.py` | MU `data/structuralFailure.js`, MF `utils/solveFailure.js` | 없음 |
 | MF 강재 등급과 판정 | 엔진 `SteelGrade` | 백엔드 `judge_member` | 없음 |
 | MF 새 단면 치수(부식 마진 포함) | 백엔드 `mooring_row_edit._new_dims` | MF Studio `rowDims`, `sectionSketch.aboveHeights` | 없음 |
@@ -129,6 +131,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | D Type Lug | `docs/apps/d-type-lug.md` |
 | PSA 평가보고서 자동화 (엑셀 하나 = Line 하나, 그림 이름 = 보고서 제목) | `docs/plans/2026-11-17-psa-report-automation-plan.md` |
 | 자동화 협의체 과제 현황 (관리자만, 앱 메뉴 + 브라우저 `/council/`) | `docs/plans/2026-11-25-automation-council-tasks-plan.md` |
+| MB 변환 채점과 점수판 (70 로컬 도구 `scripts/mb_engine_regress/scoreboard/serve.py`, WorkBench 메뉴 아님, 채점 절차는 `scripts/mb_engine_regress/README.md` '변환 채점') | `docs/plans/2026-11-26-mb-conversion-scoreboard-plan.md` |
 
 ## 아키텍처
 
@@ -160,8 +163,9 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 
 - 두 프로젝트: 엔진 C# `WorkBenchSubModule\HiTessModelBuilder\` → `InHouseProgram\HiTessModeBuilder\Cmb.Cli.exe`(폴더 이름 'l' 빠진 것이 맞음) / Studio `WorkBenchSubModule\ModelBuilderStudio\apps\model-studio\`.
 - **MB 편집 적용 엔진은 C# 하나**(bridge fallback 2026-10-29 제거). 새 intent kind 는 Studio, C#, 계약 테스트(`test_modelbuilder_edit_contract.py`) 3곳을 함께 고친다. 편집 BDF 가 깨지면 C# 을 고친다(`nastran_bridge` 수정은 MB 에 효력 없음).
-- 엔진 변경은 회귀(`scripts/mb_engine_regress/`)로 이전 결과와 비교한 뒤에만 커밋.
+- 엔진 변경은 회귀(`scripts/mb_engine_regress/`)로 이전 결과와 비교한 뒤에만 커밋. 회귀는 70 의 `D:\mb-engine-regress` 에서만. 변환 점수는 엔진이 매기지 않는다 — 측정(`score_probe.py`) + Claude 채점 + Codex 확인, 기준표 `scoring/rubric.md`(2.3판). 엔진을 바꾸면 BDF 가 바뀐 계열 대표를 다시 채점하고 `scoreboard_build.py` 로 점수판 파일을 다시 만든다.
 - Studio git: `ModelBuilerStudio.git` 의 **`model-studio` 브랜치**. 그 저장소 `master` 는 옛 Module Unit Studio — 'model-studio → master' PR 을 누르지 말 것.
+- ⭐ **승인 대상 분류는 엔진 `ReviewCatalog.cs` 한 곳**(D13, 2026-11-23) — 승인 = 규칙 밖 추정만, 결함(해석 전 고칠 것)과 기록은 따로. 화면에서 다시 분류하지 말 것. 상세 `docs/apps/model-builder-studio.md` '검토 분류 규칙'.
 - ⚠ **1점 TEE 는 '제외' 오류로 유지**(사용자 결정). 정상 분류로 바꾸거나 건수에서 빼지 말 것. CSV 행 ↔ 모델 대응은 이름만으로 맞추지 않는다.
 - 호선 정규화 4벌, 제외 사유 문구, COG 경고 키는 위 사본 동기화 표.
 
@@ -182,9 +186,9 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 
 ### 그 밖의 앱 (상세는 각 문서)
 
-- **이중관 PSA** — 🚫 엔진 폴더 `InHouseProgram/DoublePipe/Piping Stress Analysis for all load cases/` 는 외부 연구원 소유라 **수정하지 않는다**. WorkBench 개조는 `InHouseAdapters/doublepipe_psa/`(shim, cli, patches)에만.
+- **이중관 PSA** — 🚫 엔진 폴더 `InHouseProgram/DoublePipe/Piping Stress Analysis for all load cases/` 는 외부 연구원 소유라 **수정하지 않는다**. WorkBench 개조는 `InHouseAdapters/doublepipe_psa/`(shim, cli, patches)에만. 145 는 소스 실행 모드(`.env DOUBLEPIPE_PSA_PYTHON`)라 엔진 폴더 `...for all load cases\` 에 파일만 바꿔 넣으면 다음 해석부터 반영된다. 어댑터는 엔진 `Main.run_pipeline` 에 위임하므로 해석 흐름을 어댑터에 다시 만들지 말 것(2026-11-26).
 - **DrawingToAnalysis** — 엔진 `WorkBenchSubModule\DrawingToAnalysis`(원격 없음). 백엔드가 `engine_supports_lugshell` 로 엔진 판을 확인해 순서가 바뀌어도 안 깨진다. 치수 파일은 `lugparams/` 로 내보낸다.
-- **Truss 소모듈 권상** — `TrussModuleAssessment` 는 TrussAssessment 판정 파일을 링크로 쓴다. 145 는 백엔드 반영이 Studio 공개보다 먼저(옛 서버는 Case 를 몰라 전체 BDF 로 푼다).
+- **Truss 소모듈 권상** — `TrussModuleAssessment` 는 TrussAssessment 판정 파일을 링크로 쓴다. 145 는 백엔드 반영이 Studio 공개보다 먼저(옛 서버는 Case 를 몰라 전체 BDF 로 푼다). Studio 집중질량 = Plywood(t/m², 평면도 영역으로 일부만 가능) + 하중 항목(평면도 사각형) — Square Tube 총중량 칸은 2026-11-20 없앴다(되살리지 말 것). Studio 소스는 git 이 아니라 고치기 전 `src` 백업.
 - **D Type Lug** — W1', W2' 는 입력 칸 없이 항상 0(사용자 결정).
 - **선체 가속도** — 샘플 PDF 는 UNC 평문을 작업 폴더로 복사하지 않고 그대로 넘긴다.
 

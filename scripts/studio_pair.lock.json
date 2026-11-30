@@ -3,8 +3,8 @@
   "watch": {
     "mb-mu": {
       "App.jsx": {
-        "model-studio": "45fa672ea94125ad",
-        "module-unit-studio": "e7750eb6364ff75b"
+        "model-studio": "8b541ac0b7c65eec",
+        "module-unit-studio": "1c816bdc88d841d6"
       },
       "components/AddRigidDialog.jsx": {
         "model-studio": "99d4eb549564d233",
@@ -39,8 +39,8 @@
         "module-unit-studio": "c493106847532746"
       },
       "components/LeftDock.jsx": {
-        "model-studio": "7c2e9cde5f9a7a93",
-        "module-unit-studio": "fa739e15caabfa22"
+        "model-studio": "70e7b3fd78a69923",
+        "module-unit-studio": "35fe8b9ccce101ee"
       },
       "components/MassEditPanel.jsx": {
         "model-studio": "47fcef37538e8a22",
@@ -67,12 +67,12 @@
         "module-unit-studio": "e856e40b92ab0b83"
       },
       "components/ThreeViewport.jsx": {
-        "model-studio": "4b194584ca84511f",
-        "module-unit-studio": "2c80678e69b2aef0"
+        "model-studio": "de258dcee2e93670",
+        "module-unit-studio": "a237866ba9b92257"
       },
       "components/TopMenuBar.jsx": {
-        "model-studio": "affa22841446221f",
-        "module-unit-studio": "594be673a0bb6eff"
+        "model-studio": "098f0d274b8435e3",
+        "module-unit-studio": "a4ee5cabde28acd6"
       },
       "components/ViewportContainer.jsx": {
         "model-studio": "84d8c6dc154734fc",
@@ -91,8 +91,8 @@
         "module-unit-studio": "c052e03d034a1ea4"
       },
       "components/edit/WorkPanelFrame.jsx": {
-        "model-studio": "3a30193aadff5440",
-        "module-unit-studio": "bfbd63796d213ca5"
+        "model-studio": "0dc66e1ee69964af",
+        "module-unit-studio": "a701158e45991baa"
       },
       "components/edit/textEntry.js": {
         "model-studio": "5643c3d19678a1b1",
@@ -127,7 +127,7 @@
         "module-unit-studio": "e6b40ee32c1e1872"
       },
       "components/panels/EditPanelDock.jsx": {
-        "model-studio": "308807e91edac0ff",
+        "model-studio": "65cb2a04293baf7b",
         "module-unit-studio": "fe1ddf3fc7b6e70a"
       },
       "components/panels/GroupAutoConnectSection.jsx": {
@@ -139,12 +139,16 @@
         "module-unit-studio": "9eee79e4d779fe67"
       },
       "components/panels/ModelTransformSection.jsx": {
-        "model-studio": "f3a2cf441938ee4d",
+        "model-studio": "6238f7e625d9c73e",
         "module-unit-studio": "72a422a895d96f11"
       },
       "components/panels/SavePanel.jsx": {
         "model-studio": "59f7c60ff449e697",
         "module-unit-studio": "71e8a454ff79cf0b"
+      },
+      "components/panels/SettingsPanel.jsx": {
+        "model-studio": "e54b1c1f31de5259",
+        "module-unit-studio": "f1fe4ed4486b8104"
       },
       "components/shell/BottomDock.jsx": {
         "model-studio": "806ef777ab408eb0",
@@ -251,7 +255,7 @@
         "module-unit-studio": "f1b486c083223898"
       },
       "host/host.js": {
-        "model-studio": "bbed22f2122a6f08",
+        "model-studio": "ff6780703973189f",
         "module-unit-studio": "b7fe5925ef3ed196"
       },
       "host/host.test.js": {
@@ -291,8 +295,8 @@
         "module-unit-studio": "caec815240d0eec2"
       },
       "store/useViewerStore.js": {
-        "model-studio": "6ef7bf8c67f07bd4",
-        "module-unit-studio": "82f8113df13efcc8"
+        "model-studio": "7505b4c069758fd4",
+        "module-unit-studio": "80bcdd8cd0013833"
       },
       "three/AddRigidPreview.js": {
         "model-studio": "1ba55f3030249296",
