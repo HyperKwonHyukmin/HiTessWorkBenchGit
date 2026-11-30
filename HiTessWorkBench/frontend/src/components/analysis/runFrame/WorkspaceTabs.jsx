@@ -106,17 +106,17 @@ export function WorkspaceTabBar({ items, activeId, ariaLabel, onActivate, onClos
           );
         })}
       </div>
-      <button
-        type="button"
-        onClick={onAdd}
-        disabled={!canAdd}
-        title={canAdd
-          ? '다른 모델로 새 작업을 엽니다. 작업마다 Studio 창이 따로 뜹니다.'
-          : `작업은 최대 ${max}개까지 열 수 있습니다. 끝난 작업 탭을 닫으세요.`}
-        className="mb-1 ml-1 inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed disabled:text-slate-500 disabled:hover:bg-transparent cursor-pointer"
-      >
-        <Plus size={14} aria-hidden="true" /> 새 작업
-      </button>
+      {/* 상한(max)까지 열었으면 버튼을 숨긴다(사용자 지시 2026-11-25) — 탭을 닫으면 다시 나온다. */}
+      {canAdd && (
+        <button
+          type="button"
+          onClick={onAdd}
+          title={`다른 모델로 새 작업을 엽니다(최대 ${max}개). 작업마다 Studio 창이 따로 뜹니다.`}
+          className="mb-1 ml-1 inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 cursor-pointer"
+        >
+          <Plus size={14} aria-hidden="true" /> 새 작업
+        </button>
+      )}
     </div>
   );
 }

@@ -218,7 +218,7 @@ export default function Layout({
       />
 
       <div className="flex-1 flex flex-col min-w-0 transition-all duration-300">
-        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between gap-3 px-3 sm:px-4 lg:px-6 shadow-sm z-10">
+        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between gap-3 px-3 sm:px-4 lg:px-6 shadow-sm relative z-30">
           <div className="flex items-center gap-2 lg:gap-4 window-no-drag min-w-0 flex-1">
             
             {/* ✅ [신규] 브라우저 스타일 뒤로/앞으로 가기 버튼 그룹 */}
