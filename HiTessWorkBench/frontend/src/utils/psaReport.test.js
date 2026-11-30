@@ -653,3 +653,15 @@ test('검토: 고르기 남은 칸은 서버로 보내고, 검토는 고르기 �
   ];
   assert.deepEqual(reviewBlocks(probs).map(p => p.text), ['b']);
 });
+
+import { ciiMatchForWorkspace } from './psaReport.js';
+
+test('ciiMatchForWorkspace: 다른 작업 폴더의 CII 짝짓기는 쓰지 않는다(새로 시작, 불러오기 뒤 잔존 방지)', () => {
+  const match = { workspace: 'ws-A', ciis: [{ file: 'TD01.cii' }], lines: {} };
+  assert.equal(ciiMatchForWorkspace(match, 'ws-A'), match);
+  assert.equal(ciiMatchForWorkspace(match, 'ws-B'), null);
+  assert.equal(ciiMatchForWorkspace(match, null), null);
+  assert.equal(ciiMatchForWorkspace(null, 'ws-A'), null);
+  // 작업 폴더 표시가 없는 응답(옛 모양)은 어느 폴더 것인지 몰라 쓰지 않는다
+  assert.equal(ciiMatchForWorkspace({ ciis: [] }, 'ws-A'), null);
+});
