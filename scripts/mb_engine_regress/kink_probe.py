@@ -21,7 +21,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from regress import final_json_path  # noqa: E402
 
-ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "outputs", "mb-engine-regress")
+ROOT = os.environ.get("MB_REGRESS_OUT") or (r"D:\mb-engine-regress" if os.path.isdir("D:\\") else os.path.join(os.path.dirname(__file__), "..", "..", "outputs", "mb-engine-regress"))   # regress.DEFAULT_OUT 와 같은 규칙
 SIN10 = math.sin(math.radians(10))
 
 

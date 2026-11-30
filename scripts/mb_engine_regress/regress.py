@@ -34,7 +34,10 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 # 145 userConnection 통째 사본(2026-11-20, 고쳐 다시 올린 판 포함) + 그 전에 지워진 실행이 남은 예전 수집
 DEFAULT_CORPUS = os.environ.get("MB_CSV_CORPUS", r"E:\HiTESS\ModelBuilderCsv_raw;E:\HiTESS\ModelBuilderCsv")
 DEFAULT_EXE = os.path.join(REPO, "HiTessWorkBenchBackEnd", "InHouseProgram", "HiTessModeBuilder", "Cmb.Cli.exe")
-DEFAULT_OUT = os.path.join(REPO, "outputs", "mb-engine-regress")
+# 회귀 출력은 용량이 큰 D: 에 쓴다(사용자 지시 2026-11-25 — 실행 1회 약 1.5 GB 라 C: 가 가득 차 회귀와 다른 작업이 끊겼다).
+# D: 가 없는 PC 는 예전처럼 저장소 outputs/ 아래. 다른 곳을 쓰려면 환경 변수 MB_REGRESS_OUT 또는 --out.
+DEFAULT_OUT = os.environ.get("MB_REGRESS_OUT") or (
+    r"D:\mb-engine-regress" if os.path.isdir("D:\\") else os.path.join(REPO, "outputs", "mb-engine-regress"))
 NASTRAN = r"C:\MSC.Software\MSC_Nastran\20131\bin\nastran.exe"
 KINDS = ("stru", "pipe", "equip")
 
@@ -677,6 +680,12 @@ def write_result(out, res):
 def cmd_run(a):
     sets, skipped = load_corpus(a.corpus)
     if a.only:
+        if a.only.strip().lower() == "focus":      # 모양새마다 대표 묶음(styles.json, corpus.py styles 가 만든다)
+            import styles
+            model = styles.load()
+            if model is None:
+                sys.exit("styles.json 이 없다 — corpus.py styles 로 먼저 만든다.")
+            a.only = ",".join(styles.focus_ids(model))
         want = set(a.only.split(","))
         sets = [s for s in sets if s["id"] in want]
     out = os.path.join(a.out, a.label)

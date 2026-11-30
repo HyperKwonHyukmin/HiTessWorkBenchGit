@@ -21,7 +21,7 @@ import numpy as np
 from regress import final_json_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT_ROOT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "outputs", "mb-engine-regress")
+OUT_ROOT = os.environ.get("MB_REGRESS_OUT") or (r"D:\mb-engine-regress" if os.path.isdir("D:\\") else os.path.join(os.path.dirname(os.path.dirname(HERE)), "outputs", "mb-engine-regress"))   # regress.DEFAULT_OUT 와 같은 규칙
 COORD = re.compile(r"X\s*(-?[\d.]+)mm\s*Y\s*(-?[\d.]+)mm\s*Z\s*(-?[\d.]+)mm")
 END_TOL = 1.0    # 가장 가까운 점이 끝에서 이 길이(mm) 안이면 '끝(노드)'
 

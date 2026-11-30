@@ -23,7 +23,7 @@ plt.rcParams["font.family"] = "Malgun Gothic"
 plt.rcParams["axes.unicode_minus"] = False
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT_ROOT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "outputs", "mb-engine-regress")
+OUT_ROOT = os.environ.get("MB_REGRESS_OUT") or (r"D:\mb-engine-regress" if os.path.isdir("D:\\") else os.path.join(os.path.dirname(os.path.dirname(HERE)), "outputs", "mb-engine-regress"))   # regress.DEFAULT_OUT 와 같은 규칙
 
 # (번호, 유형, 묶음, 노드) — 계획서 1단계 검토 사례 표와 같다
 CASES = [
