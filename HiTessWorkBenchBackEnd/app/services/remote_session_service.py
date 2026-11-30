@@ -374,6 +374,86 @@ def _gather_ip_lookups(force=False):
     return data
 
 
+# 원격 접속 IP 를 WorkBench 접속 기록으로 사람 이름에 맞출 때 볼 기간.
+# 145 는 공용 Windows 계정(cf40admin, cf40user)으로 들어오므로 quser 이름만으로는 누구인지 모른다(2026-11-30).
+_WORKBENCH_IP_LOOKBACK_DAYS = 180
+
+
+def workbench_names_by_ip(db, ips):
+    """IP → WorkBench 사용자 이름. 그 IP 에서 가장 최근에 WorkBench 에 접속한 사람으로 고른다.
+
+    접속 상태(user_presence)와 접속 이력(access_sessions)을 최근 180일 안에서 함께 모아 마지막 접속 시각만으로 고른다.
+    presence 를 무조건 앞세우면 로그아웃 없이 닫혀 남은 옛 행이 그 뒤에 같은 PC 를 쓴 사람을 이긴다(2026-11-30 리뷰).
+    공용 PC 이거나 IP 가 바뀌었으면 틀릴 수 있어, 손으로 적은 remote_ip_owners.txt 가 늘 우선이다.
+    """
+    from app import models
+
+    wanted = sorted({ip for ip in ips if ip})
+    if db is None or not wanted:
+        return {}
+    latest = {}  # ip -> (시각, 사번)
+    since = datetime.now() - timedelta(days=_WORKBENCH_IP_LOOKBACK_DAYS)
+
+    def _keep(ip, seen, employee_id):
+        if not employee_id:
+            return
+        cur = latest.get(ip)
+        if cur is None or (seen and (cur[0] is None or seen > cur[0])):
+            latest[ip] = (seen, employee_id)
+
+    # 열을 골라 읽는다 — access_sessions 의 JSON 칸(page_seconds)이 ORDER BY 정렬에 끼면 MySQL 정렬 버퍼 500.
+    for ip, employee_id, seen in (
+        db.query(models.UserPresence.last_ip, models.UserPresence.employee_id, models.UserPresence.last_seen)
+        .filter(models.UserPresence.last_ip.in_(wanted), models.UserPresence.last_seen >= since)
+        .all()
+    ):
+        _keep(ip, seen, employee_id)
+
+    for ip, employee_id, seen in (
+        db.query(models.AccessSession.ip, models.AccessSession.employee_id, models.AccessSession.last_seen_at)
+        .filter(models.AccessSession.ip.in_(wanted), models.AccessSession.started_at >= since)
+        .all()
+    ):
+        _keep(ip, seen, employee_id)
+
+    if not latest:
+        return {}
+    employee_ids = {employee_id for _, employee_id in latest.values()}
+    names = dict(
+        db.query(models.User.employee_id, models.User.name)
+        .filter(models.User.employee_id.in_(employee_ids))
+        .all()
+    )
+    return {ip: (names.get(employee_id) or employee_id) for ip, (_, employee_id) in latest.items()}
+
+
+def apply_workbench_names(status, db):
+    """remote_ip_owners.txt 에 없는 원격 접속 IP 의 이름을 WorkBench 접속 기록으로 채운다(제자리 수정 후 반환)."""
+    if not isinstance(status, dict) or db is None:
+        return status
+    sessions = [s for s in (status.get("remote_sessions") or []) if isinstance(s, dict)]
+    clients = [c for c in (status.get("active_rdp_clients") or []) if isinstance(c, dict)]
+    ips = [s.get("ip_address") for s in sessions if not s.get("ip_owner")]
+    ips += [c.get("ip_address") for c in clients if not c.get("ip_owner")]
+    try:
+        names = workbench_names_by_ip(db, ips)
+    except Exception:
+        # 이름 찾기는 덧붙이는 정보다 — DB 가 실패해도 원격 접속 상태는 그대로 돌려준다.
+        return status
+    for session in sessions:
+        name = names.get(session.get("ip_address"))
+        if name and not session.get("ip_owner"):
+            session["ip_owner"] = name
+            session["ip_owner_source"] = "workbench"
+            session["display_name"] = name
+    for client in clients:
+        name = names.get(client.get("ip_address"))
+        if name and not client.get("ip_owner"):
+            client["ip_owner"] = name
+            client["ip_owner_source"] = "workbench"
+    return status
+
+
 def get_remote_session_status(include_ip=True, force_refresh=False):
     """Return current Windows RDP session status for the WorkBench host."""
     if platform.system().lower() != "windows":

@@ -14,7 +14,7 @@ from sqlalchemy import text
 from .. import database, models
 from ..services.job_manager import job_status_store, MAX_CONCURRENT_JOBS
 from ..services.cleanup_service import run_cleanup, _USER_CONN_DIR, RETENTION_DAYS
-from ..services.remote_session_service import get_remote_session_status
+from ..services.remote_session_service import apply_workbench_names, get_remote_session_status
 from ..state import server_state
 from ..dependencies import require_admin, require_auth
 from ..sessions import session_store
@@ -374,8 +374,13 @@ def get_active_jobs(db: Session = Depends(database.get_db), _admin: str = Depend
 
 
 @router.get("/system/remote-sessions")
-def get_remote_sessions(fresh: bool = False, _admin: str = Depends(require_admin)):
+def get_remote_sessions(
+  fresh: bool = False,
+  db: Session = Depends(database.get_db),
+  _admin: str = Depends(require_admin),
+):
   """Workbench 서버 컴퓨터의 현재 Windows 원격 접속 세션을 반환합니다.
 
   fresh=1 이면 IP 조회 캐시를 무시하고 즉시 재조회한다(수동 '원격 확인' 버튼용)."""
-  return get_remote_session_status(include_ip=True, force_refresh=fresh)
+  # 공용 Windows 계정으로 들어오므로 IP 주인 목록에 없는 IP 는 WorkBench 접속 기록으로 이름을 채운다.
+  return apply_workbench_names(get_remote_session_status(include_ip=True, force_refresh=fresh), db)

@@ -278,10 +278,10 @@ def remote_sessions(
     db: Session = Depends(database.get_db),
 ):
     """조회 실패는 200 + error(빈 목록을 '아무도 없음'으로 오해하지 않게 ok=false)."""
-    from app.services.remote_session_service import get_remote_session_status
+    from app.services.remote_session_service import apply_workbench_names, get_remote_session_status
 
     _authorize_console_reader(authorization, admin_console_key, db)
-    status = get_remote_session_status(include_ip=True, force_refresh=False)
+    status = apply_workbench_names(get_remote_session_status(include_ip=True, force_refresh=False), db)
     error = status.get("error")
     sessions = status.get("remote_sessions") or []
     active = [{"name": str(s.get("display_name") or s.get("username") or "")[:40],
