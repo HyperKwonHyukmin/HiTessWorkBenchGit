@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, Wrench, ListTree, Thermometer, MoveVertical, Gauge, Boxes, Save, FolderInput,
-  RotateCcw, FileText, ChevronLeft, ChevronRight, FileSpreadsheet, FileCheck2, AlertCircle, ClipboardList, FileImage, SearchCheck, FileDown,
+  RotateCcw, FileText, ChevronLeft, ChevronRight, FileSpreadsheet, FileCheck2, AlertCircle, ClipboardList, FileImage, SearchCheck, FileDown, FileUp,
 } from 'lucide-react';
 import { useNavigation } from '../../contexts/NavigationContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -16,6 +16,7 @@ import StepRail from '../../components/analysis/runFrame/StepRail';
 import AppUsageStatsButton from '../../components/analysis/AppUsageStatsButton';
 import {
   ScopeTable, ProcessTable, DisplacementTable, AccelPositionTable, AccelLoadTable, ManifoldTable, ExcelPickButton, ExcelDropZone,
+  SourceContext, SourceLegend,
 } from '../../components/analysis/psaReport/PsaInputTables';
 import {
   createBlankInput, addLine, addCompRmLine, moveLine, removeLine, manifoldRowsUsingLine,
@@ -23,11 +24,12 @@ import {
   summarizePickedFolder, newUid, reconcileFolders, FIGURE_TARGET,
   planExcelFiles, applyExcelPlan, uniqueServerFolder, isExcelFile,
   checklistSummary, applyChecklistSelections, chooseChecklistFile, checklistBusy, folderReady,
-  docInfoSummary, defaultDocInfo,
+  docInfoSummary, defaultDocInfo, CII_TARGET, splitCiiFiles,
+  ciiForLine, applyCiiInputs, ciiMatchForWorkspace, markSources, sourceOf, sourceCounts, srcKey, ciiMatchSummary, defaultCellCount, DEFAULT_CHECK_STEPS,
 } from '../../utils/psaReport';
 import {
   createPsaWorkspace, describePsaWorkspace, uploadPsaFolder, removePsaFolder, psaUploadErrorMessage, savePsaInput,
-  getPsaChecklist, generatePsaReport, getPsaFigures, getPsaReview,
+  getPsaChecklist, generatePsaReport, getPsaFigures, getPsaReview, getPsaCiiMatch,
 } from '../../api/psaReport';
 import PsaChecklist from '../../components/analysis/psaReport/PsaChecklist';
 import PsaDocInfo from '../../components/analysis/psaReport/PsaDocInfo';
@@ -36,6 +38,53 @@ import PsaBusyOverlay from '../../components/analysis/psaReport/PsaBusyOverlay';
 import PsaReviewPanel, { ReviewColorKey } from '../../components/analysis/psaReport/PsaReviewPanel';
 
 export const PSA_REPORT_APP = 'PSA 평가보고서 자동화 프로그램';
+
+/**
+ * 1단계의 CII 상자(선택). 결과 엑셀 옆에 따로 두어 CII 를 넣는 곳이 보이게 한다(2026-11-26 사용자 지시).
+ * 짝짓기 요약 한 줄만 — Line 별 표, 고르기, 3D 보기는 '보고서 그림' 단계에 있다.
+ */
+function CiiIntakeBox({ cii, summary, hasExcel, disabled, onPick, onGoFigures }) {
+  const text = cii.error ? `짝짓지 못했습니다: ${cii.error}`
+    : cii.uploading ? 'CII 를 올리는 중입니다.'
+      : cii.loading ? '결과 엑셀과 CII 를 읽어 짝짓는 중입니다(수 초).'
+        : !summary.files ? '아직 넣지 않았습니다. 없어도 보고서는 만들 수 있습니다.'
+          : !hasExcel ? `CII ${summary.files}개. 결과 엑셀을 올리면 Line 과 짝짓습니다.`
+            : `CII ${summary.files}개, Line ${summary.lines}개 중 ${summary.matched}개 짝지음${summary.unmatched.length ? `. 짝 없음: ${summary.unmatched.join(', ')}` : ''}`;
+  const tone = cii.error ? 'text-red-800' : cii.uploading || cii.loading ? 'text-blue-800'
+    : summary.files && hasExcel && summary.unmatched.length ? 'text-amber-900' : summary.files ? 'text-emerald-800' : 'text-slate-600';
+  return (
+    <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-slate-900">2. CAESAR II 모델 파일 .cii (선택)</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
+          Line 과 짝지어 Process 입력값(온도, 압력, 밀도, 단열, 재질, 두께)을 초록 칸으로 채우고, '보고서 그림' 단계에서 배관 모델을 3D 로 그려 캡처합니다.
+          파일 이름을 Line No. 로 두면(예: TD06-2.CII) 바로 짝지어집니다.
+        </p>
+        <p role="status" className={`mt-1.5 text-xs font-semibold ${tone}`}>{text}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <ExcelPickButton
+          multiple
+          accept=".cii"
+          onPick={onPick}
+          disabled={disabled}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
+        >
+          <FileUp size={15} aria-hidden="true" /> {cii.uploading ? 'CII 올리는 중' : 'CII 선택'}
+        </ExcelPickButton>
+        {summary.files > 0 && (
+          <button
+            type="button"
+            onClick={onGoFigures}
+            className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
+          >
+            짝과 3D 그림 보기 <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 const FIGURE_KEY = '__figures__';
 
 const STEPS = [
@@ -175,6 +224,60 @@ export default function PsaReportAutomation() {
     const t = setTimeout(refreshFigures, 700);
     return () => clearTimeout(t);
   }, [figureKey, serverSave.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ── CII 짝짓기(보고서 그림 단계의 3D 모델 그림용). 서버가 Line 엑셀과 CII 를 읽어 맞춘다 — 그림 단계에서만 묻는다. ──
+  const [cii, setCii] = useState({ match: null, loading: false, error: '', uploading: false });
+  const [ciiVersion, setCiiVersion] = useState(0); // CII 를 올릴 때마다 올려 다시 묻게
+  const refreshCii = async () => {
+    const ws = inputRef.current.workspace;
+    if (!ws) { setCii(c => ({ ...c, match: null })); return; }
+    setCii(c => ({ ...c, loading: true, error: '' }));
+    try {
+      const match = await getPsaCiiMatch(ws);
+      if (inputRef.current.workspace !== ws) { setCii(c => ({ ...c, loading: false })); return; } // 그사이 작업이 바뀐 응답은 버린다
+      setCii(c => ({ ...c, match: { ...match, workspace: ws }, loading: false }));
+    } catch (err) {
+      if (inputRef.current.workspace !== ws) { setCii(c => ({ ...c, loading: false })); return; }
+      setCii(c => ({ ...c, loading: false, error: psaUploadErrorMessage(err) }));
+    }
+  };
+  // 1단계(CII 상자의 요약)나 그림 단계에 들어올 때, 또는 CII 가 있는 상태에서 엑셀이나 CII 가 바뀔 때 다시 묻는다
+  // (서버가 엑셀을 읽어 수 초 걸림 — CII 가 없으면 엑셀을 읽지 않아 바로 끝난다)
+  const onFiguresStep = STEPS[stepIdx].id === 'figures';
+  const onScopeStep = STEPS[stepIdx].id === 'scope';
+  // 지금 작업 폴더의 짝짓기만 쓴다 — 새로 시작, 불러오기 뒤 이전 작업의 CII 값이 새 Line 에 채워지던 결함(2026-11-30 리뷰)
+  const ciiMatch = ciiMatchForWorkspace(cii.match, input.workspace);
+  const ciiView = useMemo(() => (ciiMatch === cii.match ? cii : { ...cii, match: ciiMatch }), [cii, ciiMatch]);
+  const hasCii = ciiVersion > 0 || !!ciiMatch?.ciis?.length;
+  useEffect(() => {
+    if (!input.workspace || uploadingNow || (!onFiguresStep && !onScopeStep && !hasCii)) return undefined;
+    const t = setTimeout(refreshCii, 600);
+    return () => clearTimeout(t);
+  }, [onFiguresStep, onScopeStep, folderKey, ciiVersion, uploadingNow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 짝지은 CII 의 입력값(온도, 압력, 밀도, 유체, 단열, 재질, 두께)을 Line 에 채운다. 사용자가 고친 칸(파랑)은 두고, 채운 칸은 초록.
+  const ciiApplyKey = JSON.stringify([
+    input.workspace, (ciiMatch?.ciis || []).map(c => [c.file, c.inputs]), ciiMatch?.lines,
+    input.lines.map(l => [l.uid, l.lineNo, l.folder?.target, l.cii]), // Line No. 도 — CII 파일 이름으로 짝짓는다
+  ]);
+  useEffect(() => {
+    const match = ciiMatchForWorkspace(cii.match, inputRef.current.workspace);
+    if (!match?.ciis?.length) return;
+    let next = inputRef.current;
+    const report = [];
+    next.lines.forEach(l => {
+      const m = ciiForLine(l, match);
+      const c = m.file && match.ciis.find(x => x.file === m.file);
+      if (!c?.inputs) return;
+      const r = applyCiiInputs(next, l.uid, c.inputs);
+      next = r.input;
+      if (r.changed.length) report.push(`${l.lineNo}: ${r.changed.join(', ')}`);
+    });
+    if (next !== inputRef.current) {
+      inputRef.current = next;
+      setInput(next);
+    }
+    if (report.length) showToast(`CII 에서 입력값을 채웠습니다(초록 칸). ${report.join(' / ')}`, 'success', 9000);
+  }, [ciiApplyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const figureCheck = useMemo(() => (figures ? { missing: figures.slots.filter(s => !s.file).map(s => s.label) } : null), [figures]);
   const docCheck = useMemo(() => docInfoSummary(input), [input]);
   // 올리기나 파일 찾기가 끝나기 전의 '폴더 없음, 빠진 파일'은 판정이 아니다
@@ -344,6 +447,12 @@ export default function PsaReportAutomation() {
   // ── 수정 함수 ──
   const patch = (fn) => setInput(prev => fn(prev));
   const patchRow = (listKey, uid, change) => patch(s => ({ ...s, [listKey]: s[listKey].map(r => (r.uid === uid ? { ...r, ...change } : r)) }));
+  // 사용자가 표에서 고친 값 — 출처를 'user'(파랑)로 남긴다. CII 는 이 칸을 덮어쓰지 않는다.
+  const patchUserRow = (listKey, uid, change) => patch(s => markSources(
+    { ...s, [listKey]: s[listKey].map(r => (r.uid === uid ? { ...r, ...change } : r)) },
+    Object.keys(change).map(f => srcKey.row(listKey, uid, f)),
+  ));
+  const userSource = (key) => sourceOf(input, key);
 
   const setFolder = (key, folder) => {
     if (key === FIGURE_KEY) patch(s => ({ ...s, figureFolder: folder }));
@@ -469,15 +578,34 @@ export default function PsaReportAutomation() {
     showToast(`그림 ${files.length}개를 올렸습니다.${skipped ? ` 그림이 아닌 파일 ${skipped}개는 뺐습니다.` : ''}`, 'success', 6000);
   };
 
+  // ── CAESAR II 중립 파일(.cii) 더하기 — 서버 CII 폴더에 모으고(같은 이름은 바꿈) 서버가 Line 결과 엑셀과 짝짓는다 ──
+  const addCiiFiles = async (files) => {
+    if (!files?.length) return;
+    setCii(c => ({ ...c, uploading: true }));
+    try {
+      const ws = await ensureWorkspace();
+      await uploadPsaFolder(ws, CII_TARGET, files, null, { reset: false });
+      showToast(`CII ${files.length}개를 올렸습니다. Line 과 짝지어 입력값을 채우고, '보고서 그림' 단계에서 3D 로 그립니다.`, 'success', 6000);
+    } catch (err) {
+      showToast(`CII 를 올리지 못했습니다: ${psaUploadErrorMessage(err)}`, 'error', 8000);
+    } finally {
+      setCii(c => ({ ...c, uploading: false }));
+      setCiiVersion(v => v + 1);
+    }
+  };
+
   // ── 결과 엑셀 여러 개 한 번에: 엑셀 하나 = Line 하나(같은 Line No. 가 있으면 그 줄의 엑셀을 바꿈) ──
+  // 함께 놓은 CII 는 엑셀을 다 올린 뒤 CII 폴더로(짝짓기가 Line 엑셀을 봐야 하므로).
   const pickExcelFiles = (fileList) => {
-    const plan = planExcelFiles(inputRef.current.lines, fileList);
+    const { ciis, rest } = splitCiiFiles(fileList);
+    const plan = planExcelFiles(inputRef.current.lines, rest);
     if (plan.assign.length === 0) {
+      if (ciis.length) { addCiiFiles(ciis); return; }
       showToast('엑셀(.xlsx) 파일을 고르세요. CAESAR II 결과를 Line 마다 한 파일로 내보낸 것(예: TD-01.xlsx, TD-06_1.xlsx)입니다.', 'error', 8000);
       return;
     }
     const replace = plan.assign.filter(a => a.lineUid && folderOf(a.lineUid));
-    if (!replace.length) { applyExcelFiles(plan); return; }
+    if (!replace.length) { applyExcelFiles(plan, ciis); return; }
     setConfirm({
       title: '엑셀을 올릴까요?',
       variant: 'warning',
@@ -489,11 +617,11 @@ export default function PsaReportAutomation() {
           {plan.skipped.length > 0 && <span className="mt-1 block text-xs">엑셀이 아니라 뺀 파일 {plan.skipped.length}개</span>}
         </>
       ),
-      onConfirm: () => applyExcelFiles(plan),
+      onConfirm: () => applyExcelFiles(plan, ciis),
     });
   };
 
-  const applyExcelFiles = async (plan) => {
+  const applyExcelFiles = async (plan, ciis = []) => {
     const { input: planned, uidByNo } = applyExcelPlan(inputRef.current, plan);
     setInput(planned);
     inputRef.current = planned;
@@ -518,6 +646,7 @@ export default function PsaReportAutomation() {
     else showToast(`엑셀 ${plan.assign.length}개를 올렸습니다. Line No. 와 Pipe Line 은 표에서 고칠 수 있습니다.`, 'success', 7000);
     if (plan.skipped.length) showToast(`엑셀이 아닌 파일 ${plan.skipped.length}개는 뺐습니다: ${plan.skipped.slice(0, 3).join(', ')}`, 'info', 7000);
     if (drm) showToast(`회사 DRM 엑셀 ${drm}개가 함께 올라갔습니다. 서버가 읽지 못하면 '보고서 파일 확인'에 표시됩니다.`, 'info', 7000);
+    if (ciis.length) await addCiiFiles(ciis);
   };
   const clearFolder = (key) => {
     removeServerFolder(folderOf(key)?.target);
@@ -554,11 +683,12 @@ export default function PsaReportAutomation() {
     });
   };
 
+  const clearCii = () => { setCii({ match: null, loading: false, error: '', uploading: false }); setCiiVersion(0); };
   const askReset = () => setConfirm({
     title: '새로 시작',
     message: 'Piping line 과 올린 엑셀, 그림이 모두 지워지고 처음 기본값으로 돌아갑니다. 엑셀은 새 작업 폴더로 다시 올려야 합니다. 필요하면 먼저 입력 파일을 저장하세요.',
     confirmLabel: '새로 시작',
-    onConfirm: () => { setInput(createBlankInput()); setChecklist(null); setReportTried(false); setStepIdx(0); },
+    onConfirm: () => { setInput(createBlankInput()); setChecklist(null); setReportTried(false); setStepIdx(0); clearCii(); },
   });
 
   // ── 입력 파일 저장·불러오기 ──
@@ -582,6 +712,7 @@ export default function PsaReportAutomation() {
     if (!file) return;
     try {
       const next = parseInputFile(await file.text());
+      clearCii();
       setInput(next);
       await reconcileWithServer(next.workspace);
       showToast(next.workspace ? '입력을 불러왔습니다. 서버에 남은 엑셀을 확인했습니다.' : '입력을 불러왔습니다.', 'success');
@@ -772,11 +903,16 @@ export default function PsaReportAutomation() {
               )}
             </header>
 
+            <SourceContext.Provider value={userSource}>
+            {['scope', 'docinfo', 'process', 'displacement', 'accel', 'manifold'].includes(step.id) && (
+              <SourceLegend counts={sourceCounts(input)} defaults={DEFAULT_CHECK_STEPS.includes(step.id) ? defaultCellCount(input, step.id) : null} />
+            )}
             {step.id === 'scope' && (
               <ExcelDropZone onFiles={pickExcelFiles} disabled={topBusy}>
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
+                <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900">결과 엑셀을 여기로 끌어 놓거나 선택 (여러 개, 폴더도 됨)</p>
+                    <p className="text-sm font-semibold text-slate-900">1. 결과 엑셀 (필수): 끌어 놓거나 선택 (여러 개, 폴더도 됨)</p>
                     <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
                       CAESAR II 결과를 Line 마다 한 파일로 내보낸 엑셀입니다. 엑셀 하나가 Line 하나가 됩니다.
                       예: TD-01.xlsx → TD01, TD-06_1.xlsx → TD06-1. 같은 Line No. 가 있으면 그 줄의 엑셀을 바꿉니다.
@@ -784,6 +920,7 @@ export default function PsaReportAutomation() {
                   </div>
                   <ExcelPickButton
                     multiple
+                    accept=".xlsx"
                     onPick={pickExcelFiles}
                     disabled={topBusy}
                     className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-brand-blue px-4 text-sm font-bold text-white hover:bg-brand-blue-dark disabled:cursor-wait disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
@@ -791,10 +928,19 @@ export default function PsaReportAutomation() {
                     <FileSpreadsheet size={15} aria-hidden="true" /> {topBusy ? '올리는 중' : '결과 엑셀 선택'}
                   </ExcelPickButton>
                 </div>
+                <CiiIntakeBox
+                  cii={ciiView}
+                  summary={ciiMatchSummary(input.lines, ciiMatch)}
+                  hasExcel={input.lines.some(l => l.folder?.target)}
+                  disabled={topBusy || cii.uploading}
+                  onPick={(fl) => addCiiFiles(Array.from(fl || []))}
+                  onGoFigures={() => goStep('figures')}
+                />
+                </div>
                 <ScopeTable
                   input={input}
                   uploads={uploads}
-                  onLineChange={(uid, change) => patchRow('lines', uid, change)}
+                  onLineChange={(uid, change) => patchUserRow('lines', uid, change)}
                   onMove={(uid, d) => patch(s => moveLine(s, uid, d))}
                   onRemove={askRemoveLine}
                   onAdd={() => patch(addLine)}
@@ -824,11 +970,11 @@ export default function PsaReportAutomation() {
               <PsaDocInfo
                 input={input}
                 summary={docCheck}
-                onInfoChange={(key, value) => patch(s => ({ ...s, docInfo: { ...(s.docInfo || defaultDocInfo()), [key]: value } }))}
+                onInfoChange={(key, value) => patch(s => markSources({ ...s, docInfo: { ...(s.docInfo || defaultDocInfo()), [key]: value } }, [srcKey.doc(key)]))}
                 onRevisionChange={(uid, change) => patch(s => ({ ...s, revisions: (s.revisions || []).map(r => (r.uid === uid ? { ...r, ...change } : r)) }))}
                 onRevisionAdd={() => patch(s => ({ ...s, revisions: [...(s.revisions || []), { uid: newUid('R'), no: '', date: '', contents: '' }] }))}
                 onRevisionRemove={(uid) => patch(s => ({ ...s, revisions: (s.revisions || []).filter(r => r.uid !== uid) }))}
-                onLineChange={(uid, change) => patchRow('lines', uid, change)}
+                onLineChange={(uid, change) => patchUserRow('lines', uid, change)}
               />
             )}
 
@@ -843,21 +989,27 @@ export default function PsaReportAutomation() {
                 onAddFiles={addFigureFiles}
                 onRefresh={refreshFigures}
                 hasWorkspace={!!input.workspace}
+                workspace={input.workspace}
+                lines={input.lines}
+                cii={ciiView}
+                onAddCii={addCiiFiles}
+                onRefreshCii={refreshCii}
+                onChooseCii={(uid, f) => patchRow('lines', uid, { cii: f || undefined })}
               />
             )}
 
             {step.id === 'process' && (
               <ProcessTable
                 input={input}
-                onCellChange={(uid, key, v) => patch(s => ({ ...s, process: { ...s.process, [uid]: { ...s.process[uid], [key]: v } } }))}
-                onNotesChange={v => patch(s => ({ ...s, processNotes: v }))}
+                onCellChange={(uid, key, v) => patch(s => markSources({ ...s, process: { ...s.process, [uid]: { ...s.process[uid], [key]: v } } }, [srcKey.process(uid, key)]))}
+                onNotesChange={v => patch(s => markSources({ ...s, processNotes: v }, [srcKey.notes]))}
               />
             )}
 
             {step.id === 'displacement' && (
               <DisplacementTable
                 input={input}
-                onChange={(key, v) => patch(s => ({ ...s, displacement: { ...s.displacement, [key]: v } }))}
+                onChange={(key, v) => patch(s => markSources({ ...s, displacement: { ...s.displacement, [key]: v } }, [srcKey.disp(key)]))}
               />
             )}
 
@@ -867,7 +1019,7 @@ export default function PsaReportAutomation() {
                   <h3 className="mb-2 text-sm font-bold text-slate-800">위치 (Position, mm)</h3>
                   <AccelPositionTable
                     input={input}
-                    onChange={(uid, change) => patchRow('accelPositions', uid, change)}
+                    onChange={(uid, change) => patchUserRow('accelPositions', uid, change)}
                     onRemove={askRemovePosition}
                     onAdd={() => patch(s => ({ ...s, accelPositions: [...s.accelPositions, { uid: newUid('P'), discipline: '', x: '', y: '', z: '' }] }))}
                   />
@@ -876,7 +1028,7 @@ export default function PsaReportAutomation() {
                   <h3 className="mb-2 text-sm font-bold text-slate-800">가속도 하중 (Acceleration loads, g)</h3>
                   <AccelLoadTable
                     input={input}
-                    onChange={(uid, change) => patchRow('accelLoads', uid, change)}
+                    onChange={(uid, change) => patchUserRow('accelLoads', uid, change)}
                     onRemove={uid => patch(s => ({ ...s, accelLoads: s.accelLoads.filter(a => a.uid !== uid) }))}
                     onAdd={() => patch(s => ({ ...s, accelLoads: [...s.accelLoads, { uid: newUid('A'), positionUid: s.accelPositions[0]?.uid ?? '', loadCondition: '', lines: '', x: '', y: '', z: '' }] }))}
                   />
@@ -887,11 +1039,13 @@ export default function PsaReportAutomation() {
             {step.id === 'manifold' && (
               <ManifoldTable
                 input={input}
-                onChange={(uid, change) => patchRow('manifold', uid, change)}
+                onChange={(uid, change) => patchUserRow('manifold', uid, change)}
                 onRemove={uid => patch(s => ({ ...s, manifold: s.manifold.filter(m => m.uid !== uid) }))}
                 onAdd={() => patch(s => ({ ...s, manifold: [...s.manifold, { uid: newUid('M'), lineUid: '', size: '' }] }))}
               />
             )}
+
+            </SourceContext.Provider>
 
             <footer className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
               <button

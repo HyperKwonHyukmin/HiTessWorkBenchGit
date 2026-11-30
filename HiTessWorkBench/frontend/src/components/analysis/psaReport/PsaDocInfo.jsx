@@ -3,8 +3,8 @@
 // 항목 목록과 기본값 = utils/psaReport.js(DOC_INFO_GROUPS), 보고서에 넣는 자리 = 백엔드 psa_report_docx.py(_Report.cover).
 import React from 'react';
 import { Trash2 } from 'lucide-react';
-import { GridText, AddRowButton } from './PsaInputTables';
-import { DOC_INFO_GROUPS, lineMaterial, lineWall, DEFAULT_MATERIAL, DEFAULT_WALL } from '../../../utils/psaReport';
+import { GridText, AddRowButton, useSourceStyle } from './PsaInputTables';
+import { DOC_INFO_GROUPS, lineMaterial, lineWall, DEFAULT_MATERIAL, DEFAULT_WALL, srcKey } from '../../../utils/psaReport';
 
 const GRID = 'border border-slate-200';
 const th = `${GRID} bg-slate-100 px-3 py-2 text-left align-bottom text-xs font-semibold text-slate-700`;
@@ -31,13 +31,16 @@ function Title({ children, hint }) {
 
 function Field({ field, value, onChange }) {
   const empty = !String(value ?? '').trim();
+  const sp = useSourceStyle(srcKey.doc(field.key));
   if (field.options) {
     return (
       <select
         value={value || ''}
         onChange={e => onChange(e.target.value)}
         aria-label={field.label}
-        className={`block h-10 w-full cursor-pointer bg-transparent px-3 text-sm text-slate-900 hover:bg-blue-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 ${empty ? blankCls : ''}`}
+        title={sp.title}
+        style={sp.style}
+        className={`block h-10 w-full cursor-pointer bg-transparent px-3 text-sm text-slate-900 hover:bg-blue-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 ${empty ? blankCls : ''} ${sp.extra}`}
       >
         <option value="">고르지 않음</option>
         {field.options.map(o => <option key={o} value={o}>{o}</option>)}
@@ -51,6 +54,7 @@ function Field({ field, value, onChange }) {
       ariaLabel={field.label}
       placeholder={field.hint || '입력'}
       className={empty ? blankCls : ''}
+      srcKey={srcKey.doc(field.key)}
     />
   );
 }
@@ -172,11 +176,11 @@ export default function PsaDocInfo({ input, summary, onInfoChange, onRevisionCha
               <th scope="row" className={labelCell}>{l.lineNo || '(번호 없음)'}</th>
               <td className={`${GRID} px-3 py-2 text-sm text-slate-600`}>{l.pipeLine}</td>
               <td className={cell}>
-                <GridText value={lineMaterial(l)} onChange={v => onLineChange(l.uid, { material: v })} ariaLabel={`${l.lineNo} Material`}
+                <GridText value={lineMaterial(l)} onChange={v => onLineChange(l.uid, { material: v })} srcKey={srcKey.row('lines', l.uid, 'material')} ariaLabel={`${l.lineNo} Material`}
                   placeholder={DEFAULT_MATERIAL} col="line-material" className={lineMaterial(l).trim() ? '' : blankCls} />
               </td>
               <td className={cell}>
-                <GridText value={lineWall(l)} onChange={v => onLineChange(l.uid, { wallThickness: v })} ariaLabel={`${l.lineNo} Wall thickness`}
+                <GridText value={lineWall(l)} onChange={v => onLineChange(l.uid, { wallThickness: v })} srcKey={srcKey.row('lines', l.uid, 'wallThickness')} ariaLabel={`${l.lineNo} Wall thickness`}
                   placeholder={DEFAULT_WALL} col="line-wall" className={lineWall(l).trim() ? '' : blankCls} />
               </td>
             </tr>

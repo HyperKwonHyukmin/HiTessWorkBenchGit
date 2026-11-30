@@ -129,6 +129,59 @@ export const getPsaReview = (workspace, pending = []) =>
         : (!err?.response ? '서버에 연결하지 못했습니다.' : `검토 결과를 만들지 못했습니다 (HTTP ${err.response.status}).`));
     });
 
+/**
+ * 올린 CII 와 Line 결과 엑셀의 짝짓기 { ciis: [{file, job, elements, supports, pieces}], errors: [{file, error}],
+ *   lines: { Line 폴더: {file, by, candidates, job} } } / 작업 폴더가 없으면 null.
+ * 서버가 Line 엑셀과 CII 를 모두 읽어서 수 초 걸린다.
+ */
+export const getPsaCiiMatch = (workspace) =>
+  axios.get(`${base()}/cii-match`, { params: { workspace }, headers: getAuthHeaders(), timeout: 180000 })
+    .then(r => r.data)
+    .catch(err => {
+      if (err?.response?.status === 404 || err?.response?.status === 403) return null;
+      throw err;
+    });
+
+/** CII 하나의 그림용 형상 { name, zup, nodes, els, rest, pieces } */
+export const getPsaCiiModel = (workspace, file) =>
+  axios.get(`${base()}/cii-model`, { params: { workspace, file }, headers: getAuthHeaders(), timeout: 60000 })
+    .then(r => r.data);
+
+/** CII 하나의 모델 정보 요약 { elements, nodes, length, temps, pressure, sections, supports, parts, loads, units, … } */
+export const getPsaCiiInfo = (workspace, file) =>
+  axios.get(`${base()}/cii-info`, { params: { workspace, file }, headers: getAuthHeaders(), timeout: 60000 })
+    .then(r => r.data);
+
+/** CII 모델 정보 엑셀(13시트) Blob. 파일 이름은 화면이 정한다('<CII 이름>_CII 정보.xlsx'). */
+export const getPsaCiiExcel = (workspace, file) =>
+  axios.get(`${base()}/cii-excel`, { params: { workspace, file }, headers: getAuthHeaders(), responseType: 'blob', timeout: 120000 })
+    .then(r => r.data);
+
+/** CII 로 그린 Line ISO 도면 미리보기 { line, file, pages: [{title, png(base64)}] }. 시트가 많으면 수십 초. */
+export const getPsaCiiIso = (workspace, file, line) =>
+  axios.get(`${base()}/cii-iso`, { params: { workspace, file, line }, headers: getAuthHeaders(), timeout: 300000 })
+    .then(r => r.data);
+
+/** [전체 ISO PDF] 한 Line 준비 — 서버가 그려 기억만 하고 { line, file, sheets } (그림은 받지 않음) */
+export const getPsaCiiIsoReady = (workspace, file, line, { signal } = {}) =>
+  axios.get(`${base()}/cii-iso-ready`, { params: { workspace, file, line }, headers: getAuthHeaders(), timeout: 300000, signal })
+    .then(r => r.data);
+
+/** 여러 Line ISO 를 한 PDF 로 { blob, filename, skipped: [{line, error}] }. items = [{ file, line }] */
+export const getPsaCiiIsoBundle = (workspace, items, { signal } = {}) =>
+  axios.post(`${base()}/cii-iso-bundle`, { workspace, items }, { headers: getAuthHeaders(), responseType: 'blob', timeout: 300000, signal })
+    .then(r => {
+      const cd = r.headers?.['content-disposition'] || '';
+      let skipped = [];
+      try { skipped = JSON.parse(decodeURIComponent(r.headers?.['x-iso-skipped'] || '[]')); } catch { skipped = []; }
+      return { blob: r.data, filename: /filename/i.test(cd) ? reportFilenameFrom(cd) : 'PSA ISO.pdf', skipped };
+    });
+
+/** ISO 도면 PDF Blob(A3 가로, 모든 시트) */
+export const getPsaCiiIsoPdf = (workspace, file, line) =>
+  axios.get(`${base()}/cii-iso-pdf`, { params: { workspace, file, line }, headers: getAuthHeaders(), responseType: 'blob', timeout: 300000 })
+    .then(r => r.data);
+
 /** Content-Disposition 의 filename*=UTF-8''… (없으면 filename="…", 그것도 없으면 기본 이름) */
 export function reportFilenameFrom(header) {
   const h = String(header || '');

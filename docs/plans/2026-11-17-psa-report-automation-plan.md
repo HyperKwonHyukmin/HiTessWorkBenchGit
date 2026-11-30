@@ -179,6 +179,52 @@ Productivity Apps 에 새 App `PSA 평가보고서 자동화 프로그램`(categ
   확인: 시험 40건, 실제 3441 입력으로 재생성(UNC `UnLock\PSA_Report\3441TD_1315\재생성_*.docx`) — 경고 0, Compressor 언급 0, 목차 51항목, 응력 표 9개 모두 소수 1자리, 그림 없음 0. Word 로 열어 목차 갱신은 안 봄.
   올리기 세 길: [그림 파일 선택](여러 개)과 끌어 놓기(파일이나 폴더) = 있던 그림에 더함(같은 이름 덮어씀, `uploadPsaFolder` reset=false, 끝나면 서버 파일 수로 맞춤) / [폴더 선택] = 그 폴더 그림으로 모두 바꿈. 시험 37건, 빌드 통과, Figure 2.1 합치기는 생성 docx 로 확인(그림 1장 12.99 cm). Word 로 열어 모양은 안 봄. 검증: 실제 9파일을 새 구조로 놓고 생성기 → 6장 표 18개 모두 채움, 경고 0. 화면 유틸 시험 567, 빌드 통과. **앱 화면에서 직접 눌러 보지 않음(70 재시작 필요).**
 
+## CII 로 배관 모델 그림 (2026-11-25, 사용자 지시 'TD Line 부터')
+
+CAESAR II 중립 파일(.cii)로 Line 별 'Piping model for <Line>' 그림을 CAESAR 모양으로 그려 캡처한다(보고서 생성기는 그대로 — 캡처한 PNG 가 그림 폴더에 이름으로 들어간다).
+- **흐름**: 1단계(결과 엑셀)나 '보고서 그림' 단계에 CII 를 함께 놓거나 고르면 서버 `CII/` 폴더로 올린다(Line 폴더 아님, 같은 이름은 바꿈) → 그림 단계 표에서 Line 마다 짝지은 CII 와 근거 → [3D 보기] → 보기 방향(등각 1~4, 위, 앞, 옆), 돌리기, 선으로 그리기, 지지 표시 → [캡처해 그림에 넣기](화면의 2배 해상도 PNG).
+- **짝짓기**(`services/psa_cii.py` `match_ciis`, `GET /cii-match`): ① 결과 엑셀 머리글 Job 이름 = CII 파일 이름 ② 아니면 지지 절점 집합이 완전히 같고 그런 CII 가 하나 ③ 아니면 고르기(후보 표시). 사용자가 표에서 바꾼 값은 Line 의 `cii`(입력 JSON). 3441 실측: TD01, TD03, TD04, TD06-2~4 = 이름, TD06-1 = 지지 절점(엑셀 `NO.1 TANK - R1` ↔ CII `NO.1 TANK.CII`, 개정판 확인 필요로 노란 글씨), TD02, TD05 = CII 없음.
+- **읽기**(`parse_cii`, `GET /cii-model`): 형식 근거 = CAESAR II User's Guide 'Neutral file'(Version 14) + 3441 TD01 Input Echo 좌표 보고와 638 절점 1 mm 안 일치. 옛 형식(인터페이스 7.x, CR03, CR04)은 읽히지만 포인터 순서는 추정. COORDS 없는 끊긴 조각은 원점에서 시작(Compressor Room 은 확인 안 함 — 이번 범위 밖).
+- **그림**: 형상 계산 `frontend/src/utils/ciiGeometry.js`(엘보 = 앞뒤 직선을 R·tan(θ/2) 줄이고 원호), three.js `components/analysis/psaReport/ciiScene.js`, 창 `PsaCiiViewer.jsx`. 3441 R2 의 TD01, TD06-1 CAESAR 캡처와 같은 방향(등각 1)에서 모양 대조. CAESAR 와 다른 점: 밸브와 플랜지 모양 단순, 절점 번호 없음.
+- 모델이 여럿인 옛 Line(TD06 한 줄에 4모델)은 그릴 수 없다(엑셀을 모델마다 올리면 Line 이 나뉜다).
+- **CII 에서 입력값 채우기 (같은 날 사용자 지시)**: 짝지은 CII 의 값을 Line 입력에 자동으로 채운다(`cii_inputs` → `/cii-match` 의 `ciis[].inputs` → 화면 `applyCiiInputs`).
+  Min/Max temp = 요소 온도 T1~T9 의 최저, 최고(하나뿐이면 21℃ 기준으로 가름, 둘째 값 (*) 은 그대로), Pressure = P1~P9 최대, Density = 길이 1% 넘는 유체 밀도(둘이면 &),
+  Fluid = 밀도 300 kg/m³ 이상 LNG, 미만 NG(추정), Insulation = 단열 있는 길이 70% 이상 A, 30% 이하 N/A, 사이 N/A & A, Material = 가장 긴 재질 번호의 이름(`MATERIAL_NAMES` — 지금 165 = A312 TP316L 만, 모르는 번호는 안 채움),
+  Wall thickness = 가장 긴 B36.19 Schedule('Sch. 10s'). 단위가 °C, bar, kg/m³, mm 가 아니면 그 항목을 뺀다(CR03, CR04 = KPa).
+  3441 실측 차이: TD03 CII 는 Min -196(보고서 견본 -163), TD06 CII 는 Min -140(견본 -158) — 해석본이 다르다.
+- **값의 출처 색 (같은 날 사용자 지시)**: `input.sources`(칸 키 → 'user' | 'cii', 입력 JSON 에 저장). 사용자가 고친 칸 = 파랑 바탕 + 왼쪽 파란 줄, CII 에서 채운 칸 = 초록, 기본값 = 색 없음(검토용 Word 의 입력 파랑, 원본 초록과 같은 뜻).
+  'user' 칸은 CII 가 덮어쓰지 않는다. 입력 단계 표 위에 범례와 칸 수. 칸 키 = `utils/psaReport.js` `srcKey`, 색 = `PsaInputTables.jsx` `SOURCE_STYLE`.
+- 확인: 백엔드 시험 44건(`test_psa_cii.py` 10건 포함, 입력값 뽑기와 단위 검사 포함), 화면 유틸 시험 577건, 빌드, 실제 장면 코드를 헤드리스 Chrome 으로 찍어 TD01, TD06-1, TD03(선), TD04 모양 확인. 3441 CII 14개의 `cii_inputs` 값을 규칙대로 대조. **앱 안에서 직접 눌러 보기(CII 올리기, 짝짓기 표, 입력 칸 자동 채움, 출처 색, 3D 창 돌리기, 캡처 올리기)는 안 함 — 70 백엔드 재시작 필요(새 라우트 2개).**
+- **상태 (2026-11-25 세션 끝)**: 모두 **커밋 안 함**. 새 파일 = 백엔드 `services/psa_cii.py`, `tests/test_psa_cii.py`, 프론트 `utils/ciiGeometry.js`(+ test), `psaReport/ciiScene.js`, `psaReport/PsaCiiViewer.jsx`. 고친 파일 = `routers/psa_report.py`, `api/psaReport.js`, `utils/psaReport.js`, `PsaFigures.jsx`, `PsaInputTables.jsx`, `PsaDocInfo.jsx`, `PsaReportAutomation.jsx`. 커밋 전에 앱 확인과 `hitess-code-reviewer`. 배포 영향 = git pull + 재시작, 프론트 재배포.
+- **2026-11-26 바꾼 것(사용자 지시)**:
+  - 짝짓기 규칙에 'CII 파일 이름 = Line No.'(엑셀 이름과 같은 변환, `TD06-2.CII`, `TD-06_2.cii` → TD06-2)를 Job 이름 다음, 지지 절점 앞에 넣었다. 3441 TD 의 TD06-2, TD06-3 CII 는 지지 절점 5개가 똑같아 지지 절점으로는 못 가른다. 이 규칙만 화면 `ciiForLine` 에 있다(Line No. 변환 `lineFromExcelName` 이 화면에 있어서). 이름으로 짝지었는데 지지 절점이 엑셀과 다르면 노란 글씨로 확인을 띄운다.
+  - 1단계에 CII 상자를 결과 엑셀 상자 옆에 따로 두었다(`CiiIntakeBox`, 짝짓기 요약 한 줄과 그림 단계로 가는 단추). 섞어 끌어 놓아도 전처럼 갈라 받는다.
+  - 그림 단계 아래 표에서 한 모델 Line 의 'Piping model for …' 자리를 뺐다(위 CII 표에서 캡처하고 상태도 거기서 본다). 아래 표에는 P&ID, Hogging, Bending, 노즐 표, 여러 모델 Line 만 남는다.
+  - 같은 그림 자리에 파일이 둘이면 나중에 올린 것(수정 시각)을 쓴다(`scan_figures`, 전에는 이름순 첫 파일). 캡처한 'Piping model for TD01.png' 가 먼저 있던 'Figure 6.1 Piping model for TD01.png' 를 대신한다. 밀려난 파일은 '자리를 못 찾은 그림'에 넣지 않는다.
+- **2026-11-26 오후(사용자 지시 '하나하나 3D 로 보고 캡처하는 것이 번거롭다', '예전 CII 엑셀 정보를 화면에')**:
+  - 그림 단계 CII 표 위에 '모델 그림 한 번에 만들기': 보기 방향 하나를 고르고 [빠진 그림 만들기]는 그림 없는 Line 만, [모두 다시 만들기]는 두 번 눌러야 모두 바꾼다(손으로 다듬은 캡처를 덮지 않게).
+    화면 밖 렌더러 하나(`ciiScene.js` `createOffscreenCiiRenderer`, CSS 1400 x 860 의 2배)로 차례로 그려 한 번에 올린다. [3D 보기]는 모양을 다듬을 Line 만 쓴다. 서버가 그리는 안(matplotlib)은 CAESAR 모양과 멀어 하지 않았다.
+  - Line 마다 [정보]: 모델(요소, 절점, 길이, 끝단과 분기, 끊긴 조각), 운전 조건(온도, 압력, 수압, 유체 밀도, 단열 두께, 재질 번호의 길이 비중), 지지 종류별 수와 부품 수, 단면 표(길이 긴 8개).
+    [엑셀로 받기] = 11-24 에 3441 TD01 로 만들어 Input Echo 와 대조한 13시트(요약, 절점, 요소, 단면, 지지, 강제 변위, 집중 하중, 등분포 하중, 엘보, Rigid, 리듀서, Tee(SIF), 코드표)를 서버가 메모리에서 만든다.
+    서버 `services/psa_cii_info.py`(`cii_summary`, `cii_workbook`), 라우트 `GET /cii-info`, `GET /cii-excel`(경로 검사는 `_parsed_cii` 하나로 묶음). 파서는 강제 변위, 집중 하중, 등분포 하중, SIF 구역도 읽는다(`_parse_extras`, 새 형식만, 못 읽어도 그림은 그대로).
+    3441 TD 실측: TD01 절점 638, 요소 637, 지지 171, 강제 변위 504줄. 옛 형식 CII 는 하중 구역을 읽지 않는다고 표시. 3441 TD 의 COMP.CII 에는 이름 모르는 재질 157, 101 과 종류 0 Rigid(화면 '기타') 271개가 있다.
+  - 확인: 화면 밖 렌더러로 TD01 한 장을 헤드리스 Chrome 에서 그려 모양 확인. **여러 Line 을 연달아 그리는 것은 헤드리스에서 결과를 못 받아 확인 못 함**(가상 시간 모드에서 toBlob 이 돌아오지 않음, 앱 GPU 환경과 다름). 앱에서 [빠진 그림 만들기]를 눌러 확인해야 한다.
+- **ISO 도면 (2026-11-26, 사용자 지시 'Line 마다 구역을 잘라 그려 확인하고 PDF 로 받기')**: 견본 = 사용자 스크립트 `32_PSA_Report_Automation/iso/iso_drawing.py`(이중관 INP 용) 의 시트 구성을 CII 로 옮겼다(`services/psa_cii_iso.py`).
+  - 표기(같은 날 사용자 지시로 넓힘) = BEND(엘보 시작점, 중간점 M, 끝점 = TO 절점), EXPJT 양끝, RESTRANT, FORCMNT, SIF&TEES, REDUCERS 양끝의 절점 번호 전부 + 지지 없는 끝단.
+    지지는 앵커 X 빨강, 수직 지지 네모 파랑, 수평 지지(가이드, 스톱) 세모 초록, 회전, 스프링, 스너버 마름모 보라이고 라벨에 CAESAR 지지 이름을 붙인다(예 '1360 Y/+Z/-Z'). 나머지는 번호만(마커 모양과 색으로 종류). 수직축은 CII 의 IZUP 으로 가른다.
+    엘보는 원호로 그린다(TO 절점이 모서리에 적혀 있어 앞뒤 직선을 R·tan(θ/2) 줄임, 화면 ciiGeometry.js 와 같은 계산). BEND 각도 절점은 원호 위 그 각도 자리(M = 중간), TO 절점은 원호 끝.
+  - 시트당 표기 18개를 넘으면 배관 경로(깊이 우선) 순서로 나누고, 경계 절점은 다음 시트에도 다시 표기. 시트가 둘 이상이면 key plan 을 앞에. 70 px 안에 3개 이상 몰리면 확대 상세도(최대 3개). 밸브와 플랜지(Rigid)는 굵은 초록, 엘보는 꺾인 모서리로.
+  - 화면: CII 표의 [ISO] → 시트 넘겨 보기(왼쪽 목록, 화살표 키) → [PDF 받기](A3 가로 벡터). 서버가 미리보기 PNG 와 PDF 를 한 번에 그리고 최근 6개(파일 수정 시각과 Line 기준)를 메모리에 기억한다(`GET /cii-iso`, `GET /cii-iso-pdf`). Figure 객체로 그려 pyplot 전역 상태를 쓰지 않는다.
+  - **동시 요청 대처(2026-11-26, 사용자 보고 'TD01 ISO 를 못 그리고 멈춘다')**: 서버는 TD01 을 끝까지 그려 기억해 두었는데 화면은 'ISO 도면을 그리지 못했습니다'를 받았다. 겹친 요청이 원인으로 보인다. 개발 모드 StrictMode 가 창을 열 때 두 번 부르고, 창을 닫았다 다시 열거나 다른 Line 을 열어도 서버는 계속 그린다. matplotlib 이 GIL 을 다투어 TD01 이 혼자 30초, 둘이 겹치면 각 124초가 걸렸고 몇 개가 쌓이면 화면의 5분 제한을 넘긴다(그때 서버 작업 프로세스 CPU 283초 = TD01 약 5번 분량). 화면이 받은 오류 종류는 기록이 없어 확정하지 못했다. 대처: 라우터 `_ISO_RENDER_LOCK` 으로 그리기는 한 번에 하나만 하고, `_ISO_INFLIGHT` 로 같은 요청(파일, 수정 시각, Line)은 앞 요청이 끝나는 순간 그 결과를 받는다(실측: 같은 TD01 둘 19.5초에 함께, 다른 Line 은 그 뒤 39.5초). 화면 오류 문구에 시간 초과, 연결 끊김, 응답 코드를 붙였다. 시험 `test_iso_render_serialized_and_shared`.
+  - **전체 ISO PDF (2026-11-26, 사용자 지시 '버튼 한 번에 PDF 전체')**: Line 별 보기는 두고 CII 표 위 'ISO 도면 한 번에 받기' 줄에 [전체 ISO PDF (n개 Line)]를 더했다(`PsaIsoBundle.jsx`). 요청 하나로 다 그리면 3441 TD 9개 약 2분이라 진행이 안 보여서, 화면이 Line 을 하나씩 `GET /cii-iso-ready`(그려 기억만, 시트 수)로 그리고 진행(n/9, Line)과 [멈춤]을 보인 뒤 `POST /cii-iso-bundle`(items=[{file, line}])로 잇는다. 잇기는 PyMuPDF(requirements 에 있음, pypdf 는 145 에 없을 수 있어 안 씀), 책갈피 = Line(1단)과 시트(2단), 파일 이름 = `H{호선}_PSA ISO.pdf`(호선 없으면 `PSA ISO.pdf`). 미리보기 PNG 캐시는 6개라 PDF 와 시트 제목은 따로 60개 기억한다(`_ISO_PDF_CACHE`). 못 그린 Line 은 빼고 `X-Iso-Skipped` 로 알린다. 실측(3441 TD 9개): 준비 합 106초(TD03 47초가 가장 김), 잇기 0.1초, 142장, 2.2 MB.
+  - 진행 창(2026-11-26 사용자 지시): 누르면 전체 화면 창을 띄워 지난 시간, 진행 막대(Line 하나당 한 칸, 잇기가 마지막 칸), 지금 Line 과 그 Line 의 초, Line 별 상태(대기, 진행, 시트 수와 걸린 초, 빠짐과 이유)를 보인다. 창이 화면을 덮어 도중에 단계를 옮겨 작업이 끊기는 일도 막는다. 만드는 동안은 닫기와 Esc 가 없고 [멈춤]은 지금 요청을 바로 끊는다(AbortController, 서버는 그리던 Line 을 마저 그려 기억해 두므로 다시 받으면 바로 넘어감). 1초 안에 끝난 Line 은 '그려 둔 것'으로 적는다.
+- **key plan 이름표 겹침(2026-11-26 사용자 지적)**: 'ISO n' 을 시트 배관 점들의 가운데에 바로 찍어, 시트가 몰린 곳(3441 TD01 가운데, 끝)에서 서로 덮였다. `_keyplan_labels` 로 바꿨다. 앵커는 그 시트 배관에서 다른 시트 배관과 가장 떨어진 점(같으면 가운데 쪽)에 작은 점으로 찍고, 이름표는 앵커 둘레 16방향, 거리 34~320 px 중 이미 놓은 이름표와 겹치지 않고(축 표시 자리 포함), 배관을 덜 덮고, 지시선이 다른 이름표를 지나거나 다른 지시선과 엇갈리지 않는 곳에 시트 색 지시선으로 놓는다. 이름표를 끌어낼 자리를 두려고 여백을 5% 에서 12% 로 늘렸다. 시험 `test_keyplan_labels_do_not_overlap`(짧은 가지 20개가 몰린 모양). 3441 TD01, TD02, TD03(54장), TD05 를 그려 겹침 없음을 눈으로 확인했다. 시트가 10장을 넘으면 색이 되풀이되는 것은 그대로다.
+- **상태 (2026-11-26 세션 끝, ISO)**: **커밋 안 함.** ISO 관련 파일 = 백엔드 `services/psa_cii_iso.py`(새 파일), `routers/psa_report.py`(`/cii-iso`, `/cii-iso-pdf`, `/cii-iso-ready`, `/cii-iso-bundle`, 직렬화와 single-flight), `tests/test_psa_cii.py`, 프론트 `PsaIsoViewer.jsx`, `PsaIsoBundle.jsx`(새 파일), `api/psaReport.js`, `PsaFigures.jsx`. 확인 = 백엔드 PSA 시험 48건, 화면 유틸 612건, 빌드, 진행 창은 가짜 응답으로 headless Chrome 캡처, key plan 은 3441 TD 4개 Line 그림. **남은 확인**: 70 백엔드 재시작(새 경로와 동시 요청 처리, 서버 메모리의 옛 ISO 기억 비우기) 뒤 앱에서 [ISO], [전체 ISO PDF] 진행 창, key plan 을 눌러 보기. 커밋 전 `hitess-code-reviewer`. 배포 영향 = git pull + 재시작, 프론트 재배포(145 에 새로 깔 패키지 없음, PyMuPDF 는 requirements 에 있음).
+  - 3441 TD 실측(표기를 넓힌 뒤, 선은 LineCollection): TD06-2 key plan + 2장 1.3초, TD01 key plan + 24장 25초(표기 383개), TD03 key plan + 54장 57초, 미리보기 PNG 9.6 MB. 보고서 부록 B 에 넣는 것은 아직 안 함.
+- **'기본값 그대로' 칸 (2026-11-26 사용자 지시)**: Displacement, Acceleration, Manifold Load 에서 값이 있는데 사용자가 고치지 않은 칸은 노랑(바탕 + 왼쪽 노란 줄, `DEFAULT_STYLE`). 범례에 칸 수와 '견본 기본값이니 확인하고 다른 값만 고치라'는 안내. 고치면 파랑(사용자)으로 바뀐다. 빈 칸은 표시하지 않는다. 키 규칙 = `utils/psaReport.js` `isDefaultCheckKey`, 셈 = `defaultCellCount`. 값을 그대로 두고 '확인함'으로 바꾸는 기능은 없다.
+  - 깊이 우선 순서라 가지가 많은 Line(TD03)은 한 시트에 떨어진 두 가지가 함께 들어가기도 한다(견본 방식 그대로).
+- 남은 것: 파란 칸을 기본값이나 CII 값으로 되돌리는 기능 없음(필요하면 추가). `MATERIAL_NAMES` 는 165 하나뿐 — 다른 호선 재질 번호가 나오면 더한다. Compressor Room(옛 형식, KPa) 그림은 범위 밖.
+
 ## 남은 일 (2026-11-19 갱신)
 
 - **70 백엔드 재시작(먼저)** — 사용자가 13:15 에 앱으로 만든 3441 보고서까지는 엑셀 단위 Line, Legacy 응력, 그림 제목 이름이 반영됐다. 그 뒤 고친
@@ -187,7 +233,7 @@ Productivity Apps 에 새 App `PSA 평가보고서 자동화 프로그램`(categ
 - **커밋과 릴리스 (2026-11-20)**: 전체 커밋 `23a2457`(리뷰 뒤 기록 이름 `PsaReport` 를 카탈로그 `programNames` 에 연결), WorkBench 1.7.27 릴리스 `aa8b96b` 에 포함. **145 미반영** — 순서 = `pip install python-docx==1.2.0` → ⟳ Update(git pull) + 재시작 → 새 exe 1.7.27. 반영 뒤 DRM 엑셀 하나로 145 복호화 확인(아래 'DRM 원본 그대로 올리기').
 - 목차 쪽 번호는 Word 갱신에 맡긴다(서버에 LibreOffice, Word 없음). 사용자가 '갱신 없이' 를 원하면 앱(Electron, 사용자 PC 의 Word)으로 받은 뒤 갱신하는 방법을 따로 검토.
 - 서식 그대로인 자리(재질 표, 허용응력 115.14 / 153.13, 마찰계수, 보온 두께, Load cases 표 5.1~5.3)는 호선이 달라도 안 바뀐다 — 입력으로 받을지 사용자 결정.
-- 부록 B(Isometric Drawings, Input Echo)는 제목만 — 고른 PDF 를 쪽 그림으로 넣을지 사용자 결정. 7장 노즐 표는 그림으로만 받는다.
+- 부록 B(Isometric Drawings, Input Echo)는 제목만 — 고른 PDF 를 쪽 그림으로 넣을지 사용자 결정. 2026-11-26 부터 CII 로 ISO 를 그리므로 `merge_iso_pdfs` 로 묶은 ISO 를 부록 B 에 넣는 길도 있다(미구현). 7장 노즐 표는 그림으로만 받는다.
 - 반력 표(Restraint)는 이번 3441 엑셀로 R2 와 다시 대조하지 않음(11-18 대조: TD03, TD06-2~4 일치).
 
 - **DRM 원본 그대로 올리기 (2026-11-18 시험)**: 앱(Electron 26·40 메인과 화면, node)은 DRM 파일을 암호문 그대로 읽어 보낸다. 그런데 70 백엔드(바탕화면 bat 로 띄운 uvicorn)는 userConnection 의 암호문을 평문으로 읽는다(같은 파이썬 exe 라도 셸에서 띄우면 암호문 — DRM 이 프로세스별로 복호화 허용). E: 원본 3441 최상위 폴더를 그대로 올려도 네트워크 평문 사본으로 올린 것과 docx 가 바이트까지 같았다. 그래서 네트워크 폴더 경유는 넣지 않는다. 145 백엔드가 복호화를 받는지는 미확인(145 에 아직 /report 없음) — 반영 뒤 DRM 엑셀 하나로 판별 확인, 안 되면 그때 경유 방식 논의.

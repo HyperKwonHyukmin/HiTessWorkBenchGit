@@ -181,7 +181,11 @@ def match_figure(stem: str, data: dict) -> Optional[str]:
 
 
 def scan_figures(workspace_dir: str, data: dict) -> tuple[dict, list[str]]:
-    """작업 폴더의 Figures 폴더 → ({자리: 상대 경로}, [어느 자리에도 맞지 않은 그림]). 같은 자리에 둘이면 이름순 첫 파일."""
+    """작업 폴더의 Figures 폴더 → ({자리: 상대 경로}, [어느 자리에도 맞지 않은 그림]).
+
+    같은 자리에 둘이면 나중에 올린 파일(수정 시각이 늦은 것, 같으면 이름순 첫 파일). 화면에서 캡처한
+    'Piping model for TD01.png' 가 먼저 있던 'Figure 6.1 Piping model for TD01.png' 를 대신하게 하려는 것.
+    밀려난 파일은 unmatched 에 넣지 않는다(자리는 맞으니 이름을 고치라는 안내가 틀린다)."""
     folder = os.path.join(workspace_dir, FIGURE_FOLDER)
     matched: dict = {}
     unmatched: list[str] = []
@@ -192,12 +196,19 @@ def scan_figures(workspace_dir: str, data: dict) -> tuple[dict, list[str]]:
         for fn in fns:
             if fn.lower().endswith(_IMAGE_EXT):
                 found.append(os.path.relpath(os.path.join(dp, fn), folder).replace(os.sep, "/"))
+    best: dict = {}
     for rel in sorted(found):
         slot = match_figure(os.path.splitext(os.path.basename(rel))[0], data)
-        if slot and slot not in matched:
-            matched[slot] = rel
-        else:
+        if not slot:
             unmatched.append(rel)
+            continue
+        try:
+            mtime = os.path.getmtime(os.path.join(folder, *rel.split("/")))
+        except OSError:
+            mtime = 0.0
+        if slot not in best or mtime > best[slot][0]:
+            best[slot] = (mtime, rel)
+    matched = {slot: rel for slot, (_t, rel) in best.items()}
     return matched, unmatched
 
 

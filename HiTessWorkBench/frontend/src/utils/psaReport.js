@@ -564,7 +564,11 @@ export function parseInputFile(text) {
     files: readFiles(l.files),
     ...(l.material == null ? {} : { material: str(l.material) }),
     ...(l.wallThickness == null ? {} : { wallThickness: str(l.wallThickness) }),
+    ...(l.cii ? { cii: str(l.cii) } : {}),
   }));
+  // 값의 출처(사용자가 고친 칸, CII 에서 채운 칸). Line uid 는 불러온 값을 그대로 쓰므로 키도 그대로 맞는다.
+  const sources = Object.fromEntries(Object.entries(raw.sources && typeof raw.sources === 'object' ? raw.sources : {})
+    .filter(([k, v]) => typeof k === 'string' && SOURCE_KINDS.includes(v)));
   // 6판 전 입력에는 보고서 정보가 없다 → 기본값(날짜, Status 등)만 채우고 나머지는 빈 칸
   const rawInfo = raw.docInfo && typeof raw.docInfo === 'object' ? raw.docInfo : {};
   const docInfo = { ...defaultDocInfo(), ...Object.fromEntries(DOC_INFO_FIELDS.filter(f => rawInfo[f.key] != null).map(f => [f.key, str(rawInfo[f.key])])) };
@@ -604,6 +608,7 @@ export function parseInputFile(text) {
     reportExclusions: Array.isArray(raw.reportExclusions) ? raw.reportExclusions.map(str).filter(Boolean) : [],
     docInfo,
     revisions,
+    sources,
   };
 }
 
@@ -627,7 +632,7 @@ export const FIGURE_TARGET = 'Figures';
 export function serverFolderName(lineNo) {
   const t = String(lineNo ?? '').trim();
   if (!TARGET_RE.test(t) || /[. ]$/.test(t) || RESERVED_RE.test(t)) return null;
-  if (['figures', 'others'].includes(t.toLowerCase())) return null; // 그림 폴더, 기타 폴더와 겹침
+  if (['figures', 'others', 'cii'].includes(t.toLowerCase())) return null; // 그림 폴더, 기타 폴더, CII 폴더와 겹침
   return t;
 }
 
@@ -694,6 +699,154 @@ export const isTempFile = (path) => {
   const base = String(path).split('/').pop() || '';
   return base.startsWith('~$') || /\.tmp$/i.test(base);
 };
+
+// ── CAESAR II 중립 파일(.cii) — 보고서 그림 단계에서 Line 별 배관 모델을 3D 로 그려 캡처한다(2026-11-25) ──
+// 서버 폴더 CII 에 모으고, 서버가 Line 결과 엑셀과 짝짓는다(Job 이름, 지지 절점 규칙 원본 = 백엔드 services/psa_cii.py match_ciis).
+// 'CII 파일 이름 = Line No.' 규칙만 화면에 있다(Line No. 를 엑셀 이름에서 정하는 규칙 lineFromExcelName 이 여기 있으므로).
+export const CII_TARGET = 'CII';
+export const isCiiFile = (name) => /\.cii$/i.test(String(name ?? '')) && !/(^|[\\/])~\$/.test(String(name ?? ''));
+export const CII_MATCH_REASON = {
+  job: '엑셀 Job 이름과 파일 이름이 같음',
+  name: 'CII 파일 이름이 Line No. 와 같음',
+  supports: '지지 절점이 모두 같음(이름은 다름, 같은 개정판인지 확인)',
+  user: '직접 고름',
+};
+
+/** CII 파일 이름 → Line No.(엑셀 이름과 같은 규칙: 'TD06-2.CII', 'TD-06_2.cii' → TD06-2) 또는 '' */
+export const lineNoFromCiiName = (file) => lineFromExcelName(String(file ?? '').split('/').pop().replace(/\.cii$/i, ''))?.lineNo || '';
+
+/**
+ * Line 의 CII. 순서 = ① 사용자가 고른 것(line.cii, 서버에 아직 있을 때만) ② 서버의 Job 이름 짝
+ * ③ CII 파일 이름 = Line No. 인 것이 하나(2026-11-26 — TD06-2, TD06-3 처럼 지지 절점이 똑같은 대칭 Line 을 가른다)
+ * ④ 서버의 지지 절점 짝. match = 서버 /cii-match 응답.
+ * 반환 { file, by: 'user'|'job'|'name'|'supports'|null, candidates, supportsDiffer? }
+ * supportsDiffer = 이름으로 짝지었는데 지지 절점이 엑셀과 다름(다른 모델일 수 있어 확인 필요).
+ */
+export function ciiForLine(line, match) {
+  const files = (match?.ciis || []).map(c => c.file);
+  const known = line?.folder?.target && match?.lines?.[line.folder.target];
+  const auto = known || { file: null, by: null, candidates: [] };
+  if (line?.cii && files.includes(line.cii)) {
+    return { ...auto, file: line.cii, by: line.cii === auto.file ? auto.by : 'user' };
+  }
+  if (auto.by === 'job') return auto;
+  const key = String(line?.lineNo ?? '').trim().toUpperCase();
+  const named = key ? files.filter(f => lineNoFromCiiName(f).toUpperCase() === key) : [];
+  if (named.length === 1) {
+    const f = named[0];
+    const sameSupports = auto.file === f || (auto.candidates || []).includes(f);
+    return { file: f, by: 'name', candidates: auto.candidates || [], supportsDiffer: !!known && !sameSupports };
+  }
+  return auto;
+}
+
+/** 1단계 요약: { files: CII 수, lines: 짝지을 Line 수, matched: 짝지은 Line 수, unmatched: [짝 없는 Line No.] } */
+export function ciiMatchSummary(lines, match) {
+  const rows = (lines || []).filter(l => lineModelCount(l) === 1);
+  const unmatched = rows.filter(l => !ciiForLine(l, match).file).map(l => l.lineNo);
+  return { files: (match?.ciis || []).length, lines: rows.length, matched: rows.length - unmatched.length, unmatched };
+}
+
+// ── 값의 출처 표시(2026-11-25, 사용자 지시 '사용자가 넣었다는 인식을 할 수 있도록') ──
+// input.sources = { 칸 키: 'user' | 'cii' }. 없음 = 기본값(서식 견본, 엑셀 이름에서 정한 값). 화면은 칸 색으로 구분한다.
+// 'user' 칸은 CII 가 덮어쓰지 않는다. 입력 JSON 에 함께 저장된다.
+export const srcKey = {
+  process: (uid, field) => `p:${uid}:${field}`,
+  row: (list, uid, field) => `${list}:${uid}:${field}`, // lines, accelPositions, accelLoads, manifold
+  disp: (key) => `d:${key}`,
+  doc: (key) => `doc:${key}`,
+  notes: 'notes',
+};
+export const SOURCE_KINDS = ['user', 'cii'];
+export const sourceOf = (input, key) => (input?.sources?.[key] && SOURCE_KINDS.includes(input.sources[key]) ? input.sources[key] : '');
+export function markSources(input, keys, source = 'user') {
+  if (!keys.length) return input;
+  return { ...input, sources: { ...(input.sources || {}), ...Object.fromEntries(keys.map(k => [k, source])) } };
+}
+// '기본값 그대로' 표시(2026-11-26 사용자 지시): Displacement, Acceleration, Manifold Load 는 견본 기본값을 채워 두고 사용자가 확인한다.
+// 값이 있는데 출처가 없는(사용자가 고치지 않은) 칸은 노랑으로 보여 아직 손대지 않았음을 알게 한다. 빈 칸은 표시하지 않는다.
+export const DEFAULT_CHECK_STEPS = ['displacement', 'accel', 'manifold'];
+const DEFAULT_CHECK_KEY = /^(d:|accelPositions:|accelLoads:|manifold:)/;
+export const isDefaultCheckKey = (key) => DEFAULT_CHECK_KEY.test(String(key ?? ''));
+const filledValue = (v) => String(v ?? '').trim() !== '';
+/** 단계의 '기본값 그대로' 칸 수(값이 있고 출처가 없는 칸). 화면 표와 같은 칸을 센다. */
+export function defaultCellCount(input, stepId) {
+  const keys = [];
+  const push = (key, v) => { if (filledValue(v)) keys.push(key); };
+  if (stepId === 'displacement') {
+    Object.entries(input.displacement || {}).forEach(([k, v]) => push(srcKey.disp(k), v));
+  } else if (stepId === 'accel') {
+    (input.accelPositions || []).forEach(p => ['discipline', 'x', 'y', 'z'].forEach(f => push(srcKey.row('accelPositions', p.uid, f), p[f])));
+    (input.accelLoads || []).forEach(a => ['positionUid', 'loadCondition', 'lines', 'x', 'y', 'z'].forEach(f => push(srcKey.row('accelLoads', a.uid, f), a[f])));
+  } else if (stepId === 'manifold') {
+    (input.manifold || []).forEach(m => ['lineUid', 'size'].forEach(f => push(srcKey.row('manifold', m.uid, f), m[f])));
+  }
+  return keys.filter(k => !sourceOf(input, k)).length;
+}
+
+/** 출처 개수 { user, cii } — 범례에 보인다 */
+export function sourceCounts(input) {
+  const c = { user: 0, cii: 0 };
+  Object.values(input?.sources || {}).forEach(v => { if (v in c) c[v] += 1; });
+  return c;
+}
+
+/**
+ * CII 에서 읽은 입력값(서버 cii_inputs)을 Line 하나에 채운다. 사용자가 고친 칸('user')은 건드리지 않는다.
+ * 채운 칸은 출처 'cii'. 반환 { input, changed: [바뀐 칸 이름] } — 값이 같아도 출처는 'cii' 로 표시한다.
+ */
+export function applyCiiInputs(input, lineUid, inputs) {
+  if (!inputs || !input.lines.some(l => l.uid === lineUid)) return { input, changed: [] };
+  let next = input;
+  const changed = [];
+  const marks = [];
+  const row = { ...(next.process[lineUid] || emptyProcessRow()) };
+  const setProcess = (field, value, label) => {
+    const key = srcKey.process(lineUid, field);
+    if (sourceOf(next, key) === 'user') return;
+    if (JSON.stringify(row[field]) !== JSON.stringify(value)) { row[field] = value; changed.push(label); }
+    marks.push(key);
+  };
+  const cellWith = (field, a) => ({ ...(row[field] || emptyValueCell()), a }); // 둘째 값((*) 보조 값 등)은 그대로
+  if (inputs.minTemp != null) setProcess('minTemp', cellWith('minTemp', String(inputs.minTemp)), 'Min. temp.');
+  if (inputs.maxTemp != null) setProcess('maxTemp', cellWith('maxTemp', String(inputs.maxTemp)), 'Max. temp.');
+  if (inputs.pressure != null) setProcess('pressure', cellWith('pressure', String(inputs.pressure)), 'Pressure');
+  if (Array.isArray(inputs.density) && inputs.density.length) {
+    const [a, b] = inputs.density.map(String);
+    const cur = row.density || emptyValueCell();
+    setProcess('density', b ? { a, b, join: 'and' } : (cur.join === 'and' ? { a, b: '', join: '' } : { ...cur, a }), 'Density');
+  }
+  if (inputs.fluid) setProcess('fluid', inputs.fluid, 'Fluid');
+  if (inputs.insulation) setProcess('insulation', inputs.insulation, 'Insulation');
+  next = { ...next, process: { ...next.process, [lineUid]: row } };
+  const linePatch = {};
+  [['material', 'Material'], ['wallThickness', 'Wall thickness']].forEach(([field, label]) => {
+    if (!inputs[field]) return;
+    const key = srcKey.row('lines', lineUid, field);
+    if (sourceOf(next, key) === 'user') return;
+    const line = next.lines.find(l => l.uid === lineUid);
+    const cur = field === 'material' ? lineMaterial(line) : lineWall(line);
+    if (cur !== inputs[field]) { linePatch[field] = inputs[field]; changed.push(label); }
+    marks.push(key);
+  });
+  if (Object.keys(linePatch).length) next = { ...next, lines: next.lines.map(l => (l.uid === lineUid ? { ...l, ...linePatch } : l)) };
+  next = markSources(next, marks.filter(k => sourceOf(next, k) !== 'cii'), 'cii');
+  return { input: changed.length || next.sources !== input.sources ? next : input, changed };
+}
+
+/** CII 짝짓기 응답이 지금 작업 폴더 것일 때만 돌려준다(아니면 null).
+ * 새로 시작, 입력 불러오기, 늦게 온 응답 뒤에 다른 작업의 CII 값이 새 Line 에 채워지지 않게 한다.
+ * 응답에는 화면이 물을 때의 작업 폴더를 workspace 로 붙여 둔다(refreshCii). */
+export function ciiMatchForWorkspace(match, workspace) {
+  if (!match || !workspace || match.workspace !== workspace) return null;
+  return match;
+}
+
+/** 파일 목록 → { ciis: CII 파일, rest: 나머지 } (끌어 놓기와 선택에서 CII 만 따로 올리려고) */
+export function splitCiiFiles(fileList) {
+  const all = Array.from(fileList || []);
+  return { ciis: all.filter(f => isCiiFile(f.name)), rest: all.filter(f => !isCiiFile(f.name)) };
+}
 
 export const isExcelFile = (name) => /\.xlsx$/i.test(String(name ?? '')) && !isTempFile(name);
 

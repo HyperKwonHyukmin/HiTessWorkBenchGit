@@ -14,6 +14,8 @@ import json
 import os
 import re
 import shutil
+import threading
+from collections import OrderedDict
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
@@ -38,6 +40,10 @@ _DRM_MAGIC = b"HHIDRMC"
 # 화면의 입력값 전체. 보고서 생성은 이 파일 하나만 읽는다(화면 JSON 저장과 같은 내용).
 INPUT_FILE_NAME = "psa_input.json"
 _INPUT_MAX_BYTES = 2 * 1024 * 1024
+# CAESAR II 중립 파일(.cii)을 모아 두는 폴더 — Line 폴더가 아니다(보고서 그림 단계의 3D 모델 그림용, 2026-11-25).
+CII_FOLDER = "CII"
+# Line 폴더가 아닌 작업 폴더 안 폴더(체크리스트, CII 짝짓기에서 뺀다)
+_NON_LINE_FOLDERS = ("figures", "others", "cii")
 
 
 def _workspace_dir(workspace: str, current_user: str, db: Session) -> str:
@@ -223,13 +229,13 @@ def load_input(workspace: str, current_user: str = Depends(require_auth), db: Se
 
 @router.get("/checklist")
 def checklist(workspace: str, current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
-    """작업 폴더의 Line 폴더마다 보고서에 필요한 파일 후보를 찾아 돌려준다(Figures, Others 제외)."""
+    """작업 폴더의 Line 폴더마다 보고서에 필요한 파일 후보를 찾아 돌려준다(Figures, Others, CII 제외)."""
     from ..services.psa_report_files import scan_target
     base = _workspace_dir(workspace, current_user, db)
     targets = {}
     for entry in sorted(os.listdir(base)):
         top = os.path.join(base, entry)
-        if not os.path.isdir(top) or entry.lower() in ("figures", "others"):
+        if not os.path.isdir(top) or entry.lower() in _NON_LINE_FOLDERS:
             continue
         targets[entry] = scan_target(top)
     return {"workspace": os.path.basename(base), "targets": targets}
@@ -262,6 +268,262 @@ def figure_status(
     return {"slots": [{**s, "file": matched.get(s["slot"], "")} for s in figure_slots(data)], "unmatched": unmatched}
 
 
+def _cii_files(base: str) -> List[str]:
+    """CII 폴더 안의 .cii 파일(상대 경로, 이름순)."""
+    folder = os.path.join(base, CII_FOLDER)
+    found = []
+    if os.path.isdir(folder):
+        for dp, _dirs, fns in os.walk(folder):
+            for fn in fns:
+                if fn.lower().endswith(".cii"):
+                    found.append(os.path.relpath(os.path.join(dp, fn), folder).replace(os.sep, "/"))
+    return sorted(found, key=str.lower)
+
+
+def _restraint_sheets(top: str) -> List[Dict[str, Any]]:
+    """Line 폴더의 Restraint 엑셀 후보마다 { file, job, supports } — CII 짝짓기용."""
+    from ..services.psa_report_files import caesar_xlsx_meta, scan_target
+    from ..services.psa_report_tables import restraint_rows
+    sheets = []
+    for rel in scan_target(top, with_meta=False)["kinds"].get("restraint", []):
+        path = os.path.join(top, *rel.split("/"))
+        meta = caesar_xlsx_meta(path, "restraint")
+        try:
+            supports = sorted({int(r[0]) for r in restraint_rows(path) if isinstance(r[0], (int, float))})
+        except Exception:  # noqa: BLE001 — 지지 표를 못 읽어도 Job 이름으로는 맞출 수 있다
+            supports = []
+        sheets.append({"file": rel, "job": meta.get("job") or "", "supports": supports})
+    return sheets
+
+
+@router.get("/cii-match")
+def cii_match(workspace: str, current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """올린 CII 와 Line 결과 엑셀을 짝짓는다(규칙 = services/psa_cii.py match_ciis).
+
+    반환 { ciis: [{file, job, elements, supports, pieces}], errors: [{file, error}],
+           lines: { Line 폴더: {file, by, candidates, job} } }
+    """
+    from ..services.psa_cii import CiiError, cii_meta, match_ciis, parse_cii
+    base = _workspace_dir(workspace, current_user, db)
+    ciis, errors = [], []
+    for rel in _cii_files(base):
+        try:
+            ciis.append(cii_meta(parse_cii(os.path.join(base, CII_FOLDER, *rel.split("/"))), rel))
+        except (CiiError, OSError, ValueError, IndexError) as exc:
+            # 형식이 어긋난 CII 하나(요소 실수 수가 모자람 등)는 그 파일만 오류로 빼고 나머지는 짝짓는다
+            errors.append({"file": rel, "error": str(exc) or type(exc).__name__})
+    sheets_by_line = {}
+    for entry in sorted(os.listdir(base)):
+        top = os.path.join(base, entry)
+        if os.path.isdir(top) and entry.lower() not in _NON_LINE_FOLDERS:
+            # CII 가 없으면 짝지을 것이 없다 — 엑셀을 읽지 않는다(엑셀 읽기가 수 초)
+            sheets_by_line[entry] = _restraint_sheets(top) if ciis else []
+    matched = match_ciis(ciis, sheets_by_line) if ciis else {k: {"file": None, "by": None, "candidates": []} for k in sheets_by_line}
+    for entry, m in matched.items():
+        m["job"] = next((s["job"] for s in sheets_by_line.get(entry, []) if s["job"]), "")
+    return {
+        "ciis": [{**c, "supports": len(c["supports"])} for c in ciis],
+        "errors": errors,
+        "lines": matched,
+    }
+
+
+def _cii_path(workspace: str, file: str, current_user: str, db: Session) -> str:
+    """작업 폴더 CII 폴더 안 상대 경로 file → 절대 경로. 경로가 밖이면 400, 없으면 404."""
+    base = _workspace_dir(workspace, current_user, db)
+    folder = os.path.abspath(os.path.join(base, CII_FOLDER))
+    path = os.path.abspath(os.path.join(folder, *_safe_rel_parts(file)))
+    if not path.lower().endswith(".cii") or os.path.commonpath([os.path.normcase(folder), os.path.normcase(path)]) != os.path.normcase(folder):
+        raise HTTPException(status_code=400, detail="CII 파일 경로가 올바르지 않습니다.")
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="CII 파일이 없습니다. 다시 올려 주세요.")
+    return path
+
+
+def _parse_cii_or_422(path: str) -> dict:
+    from ..services.psa_cii import CiiError, parse_cii
+    try:
+        return parse_cii(path)
+    except CiiError as exc:
+        raise HTTPException(status_code=422, detail=f"{os.path.basename(path)}: {exc}") from exc
+
+
+def _parsed_cii(workspace: str, file: str, current_user: str, db: Session) -> tuple:
+    """CII 폴더 안 상대 경로 file → (파일 이름, parse_cii 결과). 경로가 밖이면 400, 없으면 404, 못 읽으면 422."""
+    path = _cii_path(workspace, file, current_user, db)
+    return os.path.basename(path), _parse_cii_or_422(path)
+
+
+# ISO 도면은 시트가 많으면 그리는 데 수십 초 — 화면 미리보기에서 그린 PDF 를 잠깐 기억해 [PDF 받기]가 다시 그리지 않게 한다.
+_ISO_CACHE: "OrderedDict[tuple, tuple]" = OrderedDict()
+_ISO_CACHE_MAX = 6
+# [전체 ISO PDF] 는 Line 을 하나씩 그려 둔 뒤 잇는다 — 미리보기 PNG(Line 당 수 MB)는 6개만, PDF 와 시트 제목은 넉넉히 기억한다.
+_ISO_PDF_CACHE: "OrderedDict[tuple, tuple]" = OrderedDict()
+_ISO_PDF_CACHE_MAX = 60
+_ISO_BUNDLE_MAX = 60
+_ISO_LOCK = threading.Lock()
+# 그리기는 한 번에 하나만 — 겹쳐 그리면 matplotlib 이 GIL 을 다투어 TD01 이 30초에서 124초로 늘고(2026-11-26 실측)
+# 화면의 5분 제한을 넘겨 'ISO 도면을 그리지 못했습니다'가 났다. 같은 요청(개발 모드 StrictMode 의 두 번 호출,
+# 창을 닫았다 다시 열기)은 줄을 서 있다가 앞 요청이 기억해 둔 결과를 쓴다.
+_ISO_RENDER_LOCK = threading.Lock()
+_ISO_INFLIGHT: Dict[tuple, threading.Event] = {}  # 그리는 중인 요청 → 끝나면 set(같은 요청은 다른 Line 뒤에 줄 서지 않고 이것만 기다림)
+
+
+def _iso_rendered(workspace: str, file: str, line: str, current_user: str, db: Session, need_pages: bool = True) -> tuple:
+    """(Line 이름, 파일 이름, pages, pdf). 같은 파일(수정 시각)과 Line 이면 기억해 둔 것.
+    need_pages=False 면 pages 대신 시트 제목 목록(PDF 캐시에만 남아 있어도 다시 그리지 않음)."""
+    from ..services.psa_cii_iso import iso_render
+    path = _cii_path(workspace, file, current_user, db)
+    name = os.path.basename(path)
+    line = re.sub(r"[\\/:*?\"<>|\r\n]+", " ", str(line or "")).strip()[:60] or os.path.splitext(name)[0]
+    key = (os.path.normcase(path), os.path.getmtime(path), line)
+
+    def cached():
+        with _ISO_LOCK:
+            hit = _ISO_CACHE.get(key)
+            if hit:
+                _ISO_CACHE.move_to_end(key)
+                if not need_pages:
+                    return [p["title"] for p in hit[0]], hit[1]
+                return hit
+            hit = None if need_pages else _ISO_PDF_CACHE.get(key)
+            if hit:
+                _ISO_PDF_CACHE.move_to_end(key)
+            return hit
+
+    hit = cached()
+    if hit:
+        return (line, name) + hit
+    with _ISO_LOCK:
+        event = _ISO_INFLIGHT.get(key)
+        owner = event is None
+        if owner:
+            event = _ISO_INFLIGHT[key] = threading.Event()
+    if not owner:
+        event.wait(600)
+        hit = cached()
+        if hit:
+            return (line, name) + hit
+        # 앞 요청이 실패했으면 아래에서 직접 그린다(같은 오류를 이 요청도 받는다)
+    try:
+        with _ISO_RENDER_LOCK:
+            hit = cached()
+            if hit:
+                return (line, name) + hit
+            pages, pdf = iso_render(_parse_cii_or_422(path), line, name)
+            with _ISO_LOCK:
+                _ISO_CACHE[key] = (pages, pdf)
+                while len(_ISO_CACHE) > _ISO_CACHE_MAX:
+                    _ISO_CACHE.popitem(last=False)
+                _ISO_PDF_CACHE[key] = ([p["title"] for p in pages], pdf)
+                while len(_ISO_PDF_CACHE) > _ISO_PDF_CACHE_MAX:
+                    _ISO_PDF_CACHE.popitem(last=False)
+        if not need_pages:
+            return line, name, [p["title"] for p in pages], pdf
+        return line, name, pages, pdf
+    finally:
+        if owner:
+            with _ISO_LOCK:
+                _ISO_INFLIGHT.pop(key, None)
+            event.set()
+
+
+@router.get("/cii-iso")
+def cii_iso_route(workspace: str, file: str, line: str = "", current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """CII 로 그린 Line ISO 도면 시트 미리보기 { line, file, pages: [{title, png(base64)}] }. 규칙 = services/psa_cii_iso.py."""
+    line, name, pages, _pdf = _iso_rendered(workspace, file, line, current_user, db)
+    return {"line": line, "file": name, "pages": pages}
+
+
+@router.get("/cii-iso-pdf")
+def cii_iso_pdf_route(workspace: str, file: str, line: str = "", current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """ISO 도면 PDF(A3 가로, 모든 시트). 메모리에서 만들어 보낸다."""
+    from urllib.parse import quote
+    from fastapi.responses import Response
+    line, _name, _pages, pdf = _iso_rendered(workspace, file, line, current_user, db)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(f'{line} ISO.pdf')}"})
+
+
+@router.get("/cii-iso-ready")
+def cii_iso_ready_route(workspace: str, file: str, line: str = "", current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """[전체 ISO PDF] 의 한 Line 준비: 그려서 기억만 하고 시트 수를 돌려준다(그림은 보내지 않음) { line, file, sheets }."""
+    line, name, titles, _pdf = _iso_rendered(workspace, file, line, current_user, db, need_pages=False)
+    return {"line": line, "file": name, "sheets": len(titles)}
+
+
+@router.post("/cii-iso-bundle")
+def cii_iso_bundle_route(
+        workspace: str = Body(..., embed=True),
+        items: List[Dict[str, Any]] = Body(..., embed=True),
+        current_user: str = Depends(require_auth),
+        db: Session = Depends(get_db),
+):
+    """여러 Line 의 ISO 를 한 PDF 로(책갈피 = Line, 시트). items = [{file, line}] — 화면이 /cii-iso-ready 로 하나씩 그려 둔 뒤 부른다.
+    못 그린 Line 은 빼고 X-Iso-Skipped(URL 인코딩 JSON [{line, error}])로 알린다."""
+    from urllib.parse import quote
+    from fastapi.responses import Response
+    from ..services.psa_cii_iso import merge_iso_pdfs
+    if not items:
+        raise HTTPException(status_code=400, detail="ISO 를 그릴 Line 이 없습니다.")
+    if len(items) > _ISO_BUNDLE_MAX:
+        raise HTTPException(status_code=400, detail=f"한 번에 {_ISO_BUNDLE_MAX}개 Line 까지 묶을 수 있습니다.")
+    parts, skipped = [], []
+    for it in items:
+        it = it if isinstance(it, dict) else {}
+        want = str(it.get("line") or it.get("file") or "")
+        try:
+            line, _name, titles, pdf = _iso_rendered(workspace, str(it.get("file") or ""), str(it.get("line") or ""),
+                                                      current_user, db, need_pages=False)
+        except HTTPException as e:
+            skipped.append({"line": want, "error": str(e.detail)})
+            continue
+        parts.append((line, titles, pdf))
+    if not parts:
+        raise HTTPException(status_code=422, detail="ISO 를 그린 Line 이 없습니다: " + ", ".join(f"{s['line']}({s['error']})" for s in skipped))
+    data = merge_iso_pdfs(parts)
+    try:
+        info = _load_report_input(_workspace_dir(workspace, current_user, db))
+    except HTTPException:
+        info = {}
+    label = _hull_label(info)
+    fname = (f"H{label}_" if label else "") + "PSA ISO.pdf"
+    return Response(content=data, media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}",
+        "X-Iso-Skipped": quote(json.dumps(skipped, ensure_ascii=False)),
+        "Access-Control-Expose-Headers": "Content-Disposition, X-Iso-Skipped",
+    })
+
+
+@router.get("/cii-model")
+def cii_model_route(workspace: str, file: str, current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """CII 하나의 그림용 형상(절점 좌표, 요소, 지지). file = CII 폴더 안 상대 경로."""
+    from ..services.psa_cii import cii_model
+    name, parsed = _parsed_cii(workspace, file, current_user, db)
+    return cii_model(parsed, name=name)
+
+
+@router.get("/cii-info")
+def cii_info_route(workspace: str, file: str, current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """CII 하나의 모델 정보 요약(요소, 길이, 운전 조건, 단면, 지지, 부품 수) — 그림 단계의 [CII 정보]."""
+    from ..services.psa_cii_info import cii_summary
+    name, parsed = _parsed_cii(workspace, file, current_user, db)
+    return cii_summary(parsed, name)
+
+
+@router.get("/cii-excel")
+def cii_excel_route(workspace: str, file: str, current_user: str = Depends(require_auth), db: Session = Depends(get_db)):
+    """CII 모델 정보 엑셀(13시트). 메모리에서 만들어 바로 보낸다(파일로 쓰면 회사 DRM 이 감싼다)."""
+    from urllib.parse import quote
+    from fastapi.responses import Response
+    from ..services.psa_cii_info import cii_workbook
+    name, parsed = _parsed_cii(workspace, file, current_user, db)
+    data = cii_workbook(parsed, name)
+    out = f"{os.path.splitext(name)[0]}_CII 정보.xlsx"
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(out)}"})
+
+
 def _load_report_input(base: str) -> dict:
     path = os.path.join(base, INPUT_FILE_NAME)
     if not os.path.isfile(path):
@@ -287,10 +549,14 @@ def _pending_set(pending: List[Dict[str, Any]] | None) -> set:
     return out
 
 
-def _report_filename(data: dict, review: bool) -> str:
+def _hull_label(data: dict) -> str:
+    """파일 이름의 호선: 보고서 정보의 호선 표기(예 3441s) → 없으면 최상위 폴더 이름의 네 자리."""
     from ..services.psa_report_docx import hull_of
-    # 파일 이름의 호선: 보고서 정보의 호선 표기(예 3441s) → 없으면 최상위 폴더 이름의 네 자리
-    label = re.sub(r"[^A-Za-z0-9\-]", "", str((data.get("docInfo") or {}).get("hullLabel") or "")) or hull_of(data)
+    return re.sub(r"[^A-Za-z0-9\-]", "", str((data.get("docInfo") or {}).get("hullLabel") or "")) or hull_of(data)
+
+
+def _report_filename(data: dict, review: bool) -> str:
+    label = _hull_label(data)
     return (f"H{label}_Pipe Stress Analysis" if label else "Pipe Stress Analysis") + ("_검토용" if review else "") + ".docx"
 
 

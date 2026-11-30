@@ -317,6 +317,15 @@ def test_figure_matching(tmp_path):
     matched, unmatched = scan_figures(str(tmp_path), data)
     assert matched == {"model:TD01": "Piping model for TD01.png"} and unmatched == ["TD01.png"]
 
+    # 같은 자리에 둘이면 나중에 올린 것(캡처가 먼저 있던 번호 붙은 그림을 대신한다), 밀려난 것은 unmatched 아님
+    old = fig / "Figure 6.1 Piping model for TD01.png"
+    old.write_bytes(_png())
+    os.utime(old, (1_000_000, 1_000_000))
+    matched, unmatched = scan_figures(str(tmp_path), data)
+    assert matched["model:TD01"] == "Piping model for TD01.png" and unmatched == ["TD01.png"]
+    os.utime(old, (4_000_000_000, 4_000_000_000))
+    assert scan_figures(str(tmp_path), data)[0]["model:TD01"] == "Figure 6.1 Piping model for TD01.png"
+
 
 @pytest.fixture()
 def client(switchable_client, tmp_path, monkeypatch):

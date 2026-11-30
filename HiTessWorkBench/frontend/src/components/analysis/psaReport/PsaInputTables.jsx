@@ -4,11 +4,11 @@
 // 표 모양 = 엑셀형 격자(2026-11-17 사용자 선택). 보고서 표와 같은 격자선 안에 칸마다 상자 없이 값만 두고,
 // 누른 칸만 파란 테두리로 입력 상태가 된다. 단위는 머리글에 둔다.
 // Enter = 같은 열 아랫칸, Shift+Enter = 윗칸(data-col 이 같은 칸끼리). 한글 조합 중 Enter 는 무시.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, FileSpreadsheet, Plus, Trash2, X, ChevronDown, Lock } from 'lucide-react';
 import {
   PROCESS_FIELDS, VALUE_JOINS, MANIFOLD_SIZES, manifoldLoadsFor, manifoldSizeLabel,
-  isRealOrBlank, duplicateLineNos, isCompRm,
+  isRealOrBlank, duplicateLineNos, isCompRm, srcKey, isDefaultCheckKey,
 } from '../../../utils/psaReport';
 
 // ── 격자 공용 ────────────────────────────────────────────────
@@ -19,6 +19,53 @@ const labelCell = `${GRID_LINE} bg-slate-50 px-3 py-2 align-middle text-sm font-
 const textCell = `${GRID_LINE} px-3 py-2 align-middle text-sm text-slate-600`;
 const fieldBase = 'block h-10 w-full bg-transparent px-3 text-sm text-slate-900 placeholder:text-slate-400 hover:bg-blue-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500';
 const invalidField = 'bg-red-50 ring-2 ring-inset ring-red-400';
+
+// ── 값의 출처 색(2026-11-25) ── 사용자가 고친 칸 = 파랑, CII 에서 채운 칸 = 초록, 기본값 = 색 없음.
+// 검토용 Word 의 색(입력 파랑, 원본 파일 초록)과 같은 뜻. 칸 키 = utils/psaReport.js srcKey, 출처 = input.sources.
+// 바탕색은 inline style 로 준다(격자 칸의 bg-transparent 와 Tailwind 순서 다툼을 피하려고). 숫자 오류(빨강)가 있으면 오류 색이 먼저.
+export const SourceContext = createContext(() => '');
+export const SOURCE_STYLE = {
+  user: { bg: '#eff6ff', bar: 'border-l-[3px] border-l-blue-600', label: '직접 고친 값', chip: 'border-blue-300 bg-blue-50 text-blue-900', swatch: 'bg-blue-600' },
+  cii: { bg: '#ecfdf5', bar: 'border-l-[3px] border-l-emerald-600', label: 'CII 에서 가져온 값', chip: 'border-emerald-300 bg-emerald-50 text-emerald-900', swatch: 'bg-emerald-600' },
+};
+// Displacement, Acceleration, Manifold Load 의 '기본값 그대로'(값이 있는데 사용자가 고치지 않은 칸) — utils/psaReport.js isDefaultCheckKey
+export const DEFAULT_STYLE = { bg: '#fffbeb', bar: 'border-l-[3px] border-l-amber-500', label: '기본값 그대로(아직 고치지 않음)', chip: 'border-amber-300 bg-amber-50 text-amber-900', swatch: 'bg-amber-500' };
+function useSource(key, value) {
+  const get = useContext(SourceContext);
+  if (!key) return null;
+  const s = SOURCE_STYLE[get(key)];
+  if (s) return s;
+  return isDefaultCheckKey(key) && String(value ?? '').trim() !== '' ? DEFAULT_STYLE : null;
+}
+const srcProps = (src, invalid = false) => (src && !invalid
+  ? { style: { backgroundColor: src.bg }, title: src.label, extra: src.bar }
+  : { style: undefined, title: undefined, extra: '' });
+/** 다른 표(보고서 정보 단계)에서 쓰는 출처 색 { style, title, extra(class) } */
+export function useSourceStyle(key, invalid = false) {
+  return srcProps(useSource(key), invalid);
+}
+
+/** 표 위 범례 — 칸 색의 뜻과 지금 개수. defaults = '기본값 그대로' 칸 수(그 표시를 쓰는 단계만, 아니면 null) */
+export function SourceLegend({ counts, defaults = null }) {
+  return (
+    <p className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-700">
+      <span className="font-semibold text-slate-800">칸 색:</span>
+      {Object.entries(SOURCE_STYLE).map(([k, s]) => (
+        <span key={k} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${s.chip}`}>
+          <span className={`h-3 w-1 rounded-sm ${s.swatch}`} aria-hidden="true" />{s.label}{counts ? ` ${counts[k] || 0}칸` : ''}
+        </span>
+      ))}
+      {defaults != null ? (
+        <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${DEFAULT_STYLE.chip}`}>
+          <span className={`h-3 w-1 rounded-sm ${DEFAULT_STYLE.swatch}`} aria-hidden="true" />{DEFAULT_STYLE.label} {defaults}칸
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-600">색 없음: 기본값(보고서 견본)</span>
+      )}
+      {defaults > 0 && <span className="text-slate-600">노란 칸은 견본 기본값입니다. 이 호선에 맞는지 확인하고 다른 값만 고치세요.</span>}
+    </p>
+  );
+}
 
 function GridTable({ minWidth, children, caption }) {
   return (
@@ -48,7 +95,8 @@ function moveOnEnter(e) {
 }
 
 /** 칸 안의 글자 입력(상자 없음) */
-export function GridText({ value, onChange, ariaLabel, placeholder, invalid = false, col, list, className = '' }) {
+export function GridText({ value, onChange, ariaLabel, placeholder, invalid = false, col, list, className = '', srcKey: sk }) {
+  const sp = srcProps(useSource(sk, value), invalid);
   return (
     <input
       type="text"
@@ -60,15 +108,18 @@ export function GridText({ value, onChange, ariaLabel, placeholder, invalid = fa
       placeholder={placeholder}
       aria-label={ariaLabel}
       aria-invalid={invalid || undefined}
-      className={`${fieldBase} ${invalid ? invalidField : ''} ${className}`}
+      title={sp.title}
+      style={sp.style}
+      className={`${fieldBase} ${invalid ? invalidField : ''} ${sp.extra} ${className}`}
     />
   );
 }
 
 /** 칸 안의 숫자 입력 — 오른쪽 정렬, 숫자가 아니면 그 칸만 빨갛게(빈 칸은 막지 않음). */
 // 빈 칸은 옅은 '입력' 으로 입력할 자리임을 보인다(격자에 상자가 없어 빈 칸이 그냥 빈 칸처럼 보인다).
-export function GridNumber({ value, onChange, ariaLabel, col, placeholder = '입력', className = '' }) {
+export function GridNumber({ value, onChange, ariaLabel, col, placeholder = '입력', className = '', srcKey: sk }) {
   const invalid = !isRealOrBlank(value);
+  const sp = srcProps(useSource(sk, value), invalid);
   return (
     <input
       type="text"
@@ -80,20 +131,24 @@ export function GridNumber({ value, onChange, ariaLabel, col, placeholder = '입
       placeholder={placeholder}
       aria-label={ariaLabel}
       aria-invalid={invalid || undefined}
-      title={invalid ? '숫자가 아닙니다' : undefined}
-      className={`${fieldBase} text-right tabular-nums ${invalid ? invalidField : ''} ${className}`}
+      title={invalid ? '숫자가 아닙니다' : sp.title}
+      style={sp.style}
+      className={`${fieldBase} text-right tabular-nums ${invalid ? invalidField : ''} ${sp.extra} ${className}`}
     />
   );
 }
 
-function GridSelect({ value, onChange, options, ariaLabel, placeholder = '선택', warn = false }) {
+function GridSelect({ value, onChange, options, ariaLabel, placeholder = '선택', warn = false, srcKey: sk }) {
+  const sp = srcProps(useSource(sk, value), warn);
   return (
     <div className="relative">
       <select
         value={value}
         onChange={e => onChange(e.target.value)}
         aria-label={ariaLabel}
-        className={`${fieldBase} cursor-pointer appearance-none pr-8 ${warn ? 'bg-amber-50 text-amber-900' : ''}`}
+        title={sp.title}
+        style={sp.style}
+        className={`${fieldBase} cursor-pointer appearance-none pr-8 ${warn ? 'bg-amber-50 text-amber-900' : ''} ${sp.extra}`}
       >
         <option value="">{placeholder}</option>
         {options.map(o => (typeof o === 'string'
@@ -331,11 +386,11 @@ export function ScopeTable({ input, uploads = {}, onLineChange, onMove, onRemove
             return (
               <tr key={l.uid}>
                 <td className={cell}>
-                  <GridText value={l.lineNo} col="lineNo" onChange={val => onLineChange(l.uid, { lineNo: val })} ariaLabel={`${i + 1}번째 줄 Line No.`} invalid={isDup || !String(l.lineNo).trim()} className="font-semibold" />
+                  <GridText value={l.lineNo} col="lineNo" onChange={val => onLineChange(l.uid, { lineNo: val })} ariaLabel={`${i + 1}번째 줄 Line No.`} invalid={isDup || !String(l.lineNo).trim()} className="font-semibold" srcKey={srcKey.row('lines', l.uid, 'lineNo')} />
                   {isDup && <p className="px-3 pb-1 text-[11px] font-semibold text-red-700">같은 번호가 있습니다</p>}
                 </td>
                 <td className={cell}>
-                  <GridText value={l.pipeLine} col="pipeLine" onChange={val => onLineChange(l.uid, { pipeLine: val })} ariaLabel={`${l.lineNo} Pipe Line`} placeholder="예: Liquid Main" />
+                  <GridText value={l.pipeLine} col="pipeLine" onChange={val => onLineChange(l.uid, { pipeLine: val })} ariaLabel={`${l.lineNo} Pipe Line`} placeholder="예: Liquid Main" srcKey={srcKey.row('lines', l.uid, 'pipeLine')} />
                 </td>
                 <td className={`${GRID_LINE} px-3 py-1 align-middle`}>
                   <ExcelCell
@@ -369,12 +424,12 @@ export function ScopeTable({ input, uploads = {}, onLineChange, onMove, onRemove
 
 // ── 2. Process Condition ─────────────────────────────────────
 // 숫자 칸 = 주 값 + (선택) 둘째 값. 칸에 마우스를 올리거나 들어가면 + 가 보이고, 둘째 값 줄의 기호로 잇는 방식을 고른다.
-function ValueCell({ cell: c0, onChange, label, col }) {
+function ValueCell({ cell: c0, onChange, label, col, srcKey: sk }) {
   const c = c0 || { a: '', b: '', join: '' };
   const set = (patch) => onChange({ ...c, ...patch });
   return (
     <td className={`${cell} group relative align-top`}>
-      <GridNumber value={c.a} col={`${col}.a`} onChange={a => set({ a })} ariaLabel={label} className={c.join ? '' : 'pr-9'} />
+      <GridNumber value={c.a} col={`${col}.a`} onChange={a => set({ a })} ariaLabel={label} className={c.join ? '' : 'pr-9'} srcKey={sk} />
       {!c.join && (
         <button
           type="button"
@@ -398,7 +453,7 @@ function ValueCell({ cell: c0, onChange, label, col }) {
             {VALUE_JOINS.map(j => <option key={j.value} value={j.value}>{j.symbol}</option>)}
           </select>
           <div className="min-w-0 flex-1">
-            <GridNumber value={c.b} col={`${col}.b`} onChange={b => set({ b })} ariaLabel={`${label} 둘째 값`} />
+            <GridNumber value={c.b} col={`${col}.b`} onChange={b => set({ b })} ariaLabel={`${label} 둘째 값`} srcKey={sk} />
           </div>
           <button
             type="button"
@@ -441,10 +496,10 @@ export function ProcessTable({ input, onCellChange, onNotesChange }) {
               <tr key={l.uid}>
                 <th scope="row" className={`${labelCell} sticky left-0 z-10 text-left`}>{name}</th>
                 {PROCESS_FIELDS.map(f => (f.kind === 'value' ? (
-                  <ValueCell key={f.key} cell={row[f.key]} col={f.key} label={`${name} ${f.label}`} onChange={val => onCellChange(l.uid, f.key, val)} />
+                  <ValueCell key={f.key} cell={row[f.key]} col={f.key} label={`${name} ${f.label}`} onChange={val => onCellChange(l.uid, f.key, val)} srcKey={srcKey.process(l.uid, f.key)} />
                 ) : (
                   <td key={f.key} className={`${cell} align-top`}>
-                    <GridSelect value={row[f.key] ?? ''} options={f.options} ariaLabel={`${name} ${f.label}`} onChange={val => onCellChange(l.uid, f.key, val)} />
+                    <GridSelect value={row[f.key] ?? ''} options={f.options} ariaLabel={`${name} ${f.label}`} onChange={val => onCellChange(l.uid, f.key, val)} srcKey={srcKey.process(l.uid, f.key)} />
                   </td>
                 )))}
               </tr>
@@ -510,8 +565,8 @@ export function DisplacementTable({ input, onChange }) {
               <tr key={r.hog}>
                 {r.span > 0 && <th scope="rowgroup" rowSpan={r.span} className={`${labelCell} text-left`}>{r.position}</th>}
                 <td className={`${GRID_LINE} bg-slate-50 px-3 py-2 align-middle text-sm text-slate-700`}>{r.condition}</td>
-                <td className={cell}><GridNumber value={d[r.hog] ?? ''} col="hog" onChange={val => onChange(r.hog, val)} ariaLabel={`${r.position} ${r.condition} Hogging (mm/m)`} /></td>
-                <td className={cell}><GridNumber value={d[r.sag] ?? ''} col="sag" onChange={val => onChange(r.sag, val)} ariaLabel={`${r.position} ${r.condition} Sagging (mm/m)`} /></td>
+                <td className={cell}><GridNumber value={d[r.hog] ?? ''} col="hog" onChange={val => onChange(r.hog, val)} ariaLabel={`${r.position} ${r.condition} Hogging (mm/m)`} srcKey={srcKey.disp(r.hog)} /></td>
+                <td className={cell}><GridNumber value={d[r.sag] ?? ''} col="sag" onChange={val => onChange(r.sag, val)} ariaLabel={`${r.position} ${r.condition} Sagging (mm/m)`} srcKey={srcKey.disp(r.sag)} /></td>
                 <td className={textCell}>{r.lines}</td>
               </tr>
             ))}
@@ -539,8 +594,8 @@ export function DisplacementTable({ input, onChange }) {
           <tbody>
             <tr>
               <th scope="row" className={`${labelCell} text-left`}>Trunk Deck</th>
-              <td className={cell}><GridNumber value={d.sun ?? ''} col="sun" onChange={val => onChange('sun', val)} ariaLabel="Sun effect (+45℃) (mm/m)" /></td>
-              <td className={cell}><GridNumber value={d.cold ?? ''} col="cold" onChange={val => onChange('cold', val)} ariaLabel="Cold effect (-18℃) (mm/m)" /></td>
+              <td className={cell}><GridNumber value={d.sun ?? ''} col="sun" onChange={val => onChange('sun', val)} ariaLabel="Sun effect (+45℃) (mm/m)" srcKey={srcKey.disp('sun')} /></td>
+              <td className={cell}><GridNumber value={d.cold ?? ''} col="cold" onChange={val => onChange('cold', val)} ariaLabel="Cold effect (-18℃) (mm/m)" srcKey={srcKey.disp('cold')} /></td>
               <td className={textCell}>All Lines (only for Trunk Deck)</td>
             </tr>
           </tbody>
@@ -577,9 +632,9 @@ export function AccelPositionTable({ input, onChange, onRemove, onAdd }) {
         <tbody>
           {input.accelPositions.map((p, i) => (
             <tr key={p.uid}>
-              <td className={cell}><GridText value={p.discipline} col="discipline" onChange={val => onChange(p.uid, { discipline: val })} ariaLabel={`${i + 1}번째 Discipline`} invalid={!p.discipline.trim()} className="font-semibold" placeholder="예: Trunk Deck" /></td>
+              <td className={cell}><GridText value={p.discipline} col="discipline" onChange={val => onChange(p.uid, { discipline: val })} srcKey={srcKey.row('accelPositions', p.uid, 'discipline')} ariaLabel={`${i + 1}번째 Discipline`} invalid={!p.discipline.trim()} className="font-semibold" placeholder="예: Trunk Deck" /></td>
               {AXES.map(a => (
-                <td key={a.key} className={cell}><GridNumber value={p[a.key]} col={a.key} onChange={val => onChange(p.uid, { [a.key]: val })} ariaLabel={`${p.discipline} ${a.pos} (mm)`} /></td>
+                <td key={a.key} className={cell}><GridNumber value={p[a.key]} col={a.key} onChange={val => onChange(p.uid, { [a.key]: val })} ariaLabel={`${p.discipline} ${a.pos} (mm)`} srcKey={srcKey.row('accelPositions', p.uid, a.key)} /></td>
               ))}
               <td className={`${GRID_LINE} px-1 text-center align-middle`}><RowIcon label={`${p.discipline || '이 줄'} 삭제`} onClick={() => onRemove(p.uid)} danger><Trash2 size={15} /></RowIcon></td>
             </tr>
@@ -625,16 +680,17 @@ export function AccelLoadTable({ input, onChange, onRemove, onAdd }) {
                   <GridSelect
                     value={missing ? '' : a.positionUid}
                     onChange={val => onChange(a.uid, { positionUid: val })}
+                    srcKey={srcKey.row('accelLoads', a.uid, 'positionUid')}
                     options={positions.map(p => ({ value: p.uid, label: p.discipline || '(이름 없음)' }))}
                     ariaLabel={`${i + 1}번째 하중 줄 Discipline`}
                     placeholder="선택 안 함"
                     warn={missing}
                   />
                 </td>
-                <td className={cell}><GridText value={a.loadCondition} col="loadCondition" list="psa-load-conditions" onChange={val => onChange(a.uid, { loadCondition: val })} ariaLabel={`${i + 1}번째 Load condition`} placeholder="Sea-going Condition" /></td>
-                <td className={cell} title={a.lines}><GridText value={a.lines} col="lines" onChange={val => onChange(a.uid, { lines: val })} ariaLabel={`${i + 1}번째 Lines`} placeholder="예: All Lines" /></td>
+                <td className={cell}><GridText value={a.loadCondition} col="loadCondition" list="psa-load-conditions" onChange={val => onChange(a.uid, { loadCondition: val })} srcKey={srcKey.row('accelLoads', a.uid, 'loadCondition')} ariaLabel={`${i + 1}번째 Load condition`} placeholder="Sea-going Condition" /></td>
+                <td className={cell} title={a.lines}><GridText value={a.lines} col="lines" onChange={val => onChange(a.uid, { lines: val })} srcKey={srcKey.row('accelLoads', a.uid, 'lines')} ariaLabel={`${i + 1}번째 Lines`} placeholder="예: All Lines" /></td>
                 {AXES.map(ax => (
-                  <td key={ax.key} className={cell}><GridNumber value={a[ax.key]} col={`acc-${ax.key}`} onChange={val => onChange(a.uid, { [ax.key]: val })} ariaLabel={`${i + 1}번째 하중 ${ax.acc} (g)`} /></td>
+                  <td key={ax.key} className={cell}><GridNumber value={a[ax.key]} col={`acc-${ax.key}`} onChange={val => onChange(a.uid, { [ax.key]: val })} srcKey={srcKey.row('accelLoads', a.uid, ax.key)} ariaLabel={`${i + 1}번째 하중 ${ax.acc} (g)`} /></td>
                 ))}
                 <td className={`${GRID_LINE} px-1 text-center align-middle`}><RowIcon label={`${i + 1}번째 하중 줄 삭제`} onClick={() => onRemove(a.uid)} danger><Trash2 size={15} /></RowIcon></td>
               </tr>
@@ -688,6 +744,7 @@ export function ManifoldTable({ input, onChange, onRemove, onAdd }) {
                   <GridSelect
                     value={missingLine ? '' : m.lineUid}
                     onChange={val => onChange(m.uid, { lineUid: val })}
+                    srcKey={srcKey.row('manifold', m.uid, 'lineUid')}
                     options={input.lines.map(l => ({ value: l.uid, label: l.lineNo || '(번호 없음)' }))}
                     ariaLabel={`${i + 1}번째 Manifold System`}
                     placeholder="선택 안 함"
@@ -698,6 +755,7 @@ export function ManifoldTable({ input, onChange, onRemove, onAdd }) {
                   <GridSelect
                     value={m.size}
                     onChange={val => onChange(m.uid, { size: val })}
+                    srcKey={srcKey.row('manifold', m.uid, 'size')}
                     options={MANIFOLD_SIZES.map(s => ({ value: s.size, label: manifoldSizeLabel(s.size) }))}
                     ariaLabel={`${i + 1}번째 Pipe size`}
                     placeholder="선택 안 함"

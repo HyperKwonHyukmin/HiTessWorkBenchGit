@@ -225,7 +225,8 @@ def create_app(*, lifespan_handler=lifespan) -> FastAPI:
         # ⚠️ 이걸 빼면 브라우저가 JS 에게 Content-Disposition 을 숨긴다(CORS 안전 목록에 없음).
         #    그러면 프론트가 파일명을 못 읽고 App 이름 없는 폴백 이름으로 저장한다 —
         #    계산서·사용량 리포트 다운로드가 모두 같은 증상을 겪었다.
-        expose_headers=["Content-Disposition"],
+        # X-Iso-Skipped: PSA 전체 ISO PDF 에서 빠진 Line 목록. 라우터가 Expose 헤더를 넣어도 CORS 미들웨어가 이 목록으로 덮어쓴다.
+        expose_headers=["Content-Disposition", "X-Iso-Skipped"],
     )
 
     application.include_router(auth.router)
