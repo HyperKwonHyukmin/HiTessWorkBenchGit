@@ -22,7 +22,7 @@ import os
 import re
 import subprocess
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from .f06_location import describe_problem_nodes
 from .lifting_programs import LIFTING_PARENT_PROGRAMS, TRUSS_LIFTING_PROGRAM
@@ -48,6 +48,8 @@ from .lifting_review_archive import archive_lifting_review
 
 # 사내 표준 Nastran 경로 (없으면 환경변수 NASTRAN_EXE 로 override)
 _DEFAULT_NASTRAN_EXE = r"C:\MSC.Software\MSC_Nastran\20131\bin\nastran.exe"
+# 늘어진 슬링을 빼고 다시 푸는 최대 횟수(bridge 는 남는 슬링이 3가닥 미만이 되면 더 빼지 않는다).
+MAX_SLACK_RERUNS = 3
 
 
 # 소모듈 Case (Truss Lifting Studio, 2026-11-18) — 한 부모 BDF 아래 소모듈 여러 개를 따로 해석한다.
@@ -190,6 +192,7 @@ def build_lifting_bdf(
     edited_bdf: str,
     job_id: Optional[str] = None,
     work_stem: Optional[str] = None,
+    slack_lug_ids: Optional[List[int]] = None,
 ) -> str:
     """Studio 편집(_edited.json) 적용 → lift-run --prepare-only 로 Wire 포함 BDF 를 만든다.
 
@@ -265,6 +268,8 @@ def build_lifting_bdf(
         "--meta", lifting_meta,
         "--safety-factor", str(safety_factor),
         "--prepare-only",
+        # 앞 해석에서 늘어진 것으로 본 슬링(lug 노드) — 훅 하나 overCog 만 bridge 가 받는다.
+        *(["--slack-wires", ",".join(str(v) for v in slack_lug_ids)] if slack_lug_ids else []),
     )
     logger.info("[UnitStructural] prepare cmd: %s (cwd=%s)", " ".join(prepare_args), bdf_dir)
     # subprocess.run 은 블로킹이라 중도 중단이 불가능해 '띄우기 전'이 유일한 차단점이다.
@@ -392,77 +397,126 @@ def task_execute_unit_structural(
         # {stem}_lifting.* 로 이전 실행의 .bdf/.f06/.op2/.log/.f04/.DBALL/.MASTER/.plt 등을 모두 지운다
         # (반복 해석 시 남은 op2/DB 가 stale 결과로 서빙되거나 solver 가 기존 DB 로 실패하는 것 방지).
         # glob 이 못 잡는 _lifting_meta.json / _lifting_nastranResult.json / _edited.bdf 는 명시 삭제.
-        stale_paths = list(glob.glob(
-            os.path.join(glob.escape(bdf_dir), f"{glob.escape(bdf_stem)}_lifting.*")
-        ))
-        for stale in (*stale_paths, lifting_meta, result_json, edited_bdf):
-            if os.path.exists(stale):
-                try: os.remove(stale)
-                except OSError: pass
+        def _clear_stale_outputs() -> None:
+            stale_paths = list(glob.glob(
+                os.path.join(glob.escape(bdf_dir), f"{glob.escape(bdf_stem)}_lifting.*")
+            ))
+            for stale in (*stale_paths, lifting_meta, result_json, edited_bdf):
+                if os.path.exists(stale):
+                    try: os.remove(stale)
+                    except OSError: pass
 
-        # 1.5~2. Studio 편집 적용(있으면) → lift-run --prepare-only 로 Wire 포함 BDF + meta 빌드.
-        #         Analysis 탭 'Wire 포함 BDF 다운로드' 와 같은 함수다(build_lifting_bdf).
-        engine_output += build_lifting_bdf(
-            bdf_path, stability_json_path, safety_factor,
-            lifting_bdf, lifting_meta, edited_bdf, job_id=job_id,
-            **({"work_stem": bdf_stem} if case_id else {}),
-        )
+        _clear_stale_outputs()
 
-        # 3. Nastran SOL 101 실행
-        nastran_exe = _resolve_nastran_exe()
-        if not nastran_exe:
-            raise RuntimeError(
-                f"Nastran 실행 파일을 찾을 수 없습니다 — 기본 경로 {_DEFAULT_NASTRAN_EXE} 또는 환경변수 NASTRAN_EXE 를 지정하세요."
+        # 훅 하나 4가닥에서 압축이 나온 슬링은 실제로는 늘어진다 — lift-result 가 summary.slackRerun 으로
+        # 뺄 lug 를 알려 주면 그 슬링을 빼고 처음부터(BDF, Nastran, 결과) 다시 푼다(2026-11-23).
+        slack_lug_ids: list[int] = []
+        slack_passes = 0
+        slack_unconverged = False
+        while True:
+            # 1.5~2. Studio 편집 적용(있으면) → lift-run --prepare-only 로 Wire 포함 BDF + meta 빌드.
+            #         Analysis 탭 'Wire 포함 BDF 다운로드' 와 같은 함수다(build_lifting_bdf).
+            engine_output += build_lifting_bdf(
+                bdf_path, stability_json_path, safety_factor,
+                lifting_bdf, lifting_meta, edited_bdf, job_id=job_id,
+                **({"work_stem": bdf_stem} if case_id else {}),
+                slack_lug_ids=slack_lug_ids or None,
             )
 
-        update_progress(job_id, 40, "Nastran 실행 중...")
-        # scr=yes(스크래치 DB 사용 후 정리)·old=no(기존 DB 버전범프/거부 방지)·batch=no —
-        # ModelFlow 경로(_run_nastran_on_bdf)와 동일한 표준 호출. 같은 폴더 반복 실행 시
-        # 이전 .DBALL/.MASTER 로 인한 실패·버전범프를 막는다(F7, 2026-07-07).
-        nastran_args = [nastran_exe, lifting_bdf, "scr=yes", "old=no", "batch=no"]
-        logger.info("[UnitStructural] nastran cmd: %s (cwd=%s)", " ".join(nastran_args), bdf_dir)
-        # nastran.exe 는 solver 를 손자 프로세스로 띄우므로 timeout 시 트리 kill 이 필요하다.
-        run = run_subprocess_killtree(
-            nastran_args, cwd=bdf_dir,
-            timeout=1800,  # SOL 101 + 모델 크기 고려해 30분 여유
-            job_id=job_id,  # 취소 시 nastran 트리를 공용 API 가 회수할 수 있게 등록
-        )
-        engine_output += "\n" + _decode_completed(run)
-        # Nastran 의 비정상 종료(returncode != 0) 는 F06 가 존재해도 결과 신뢰성이 없을 수 있다.
-        # FATAL 9050(Mechanism) 등의 케이스가 returncode != 0 으로 끝나면서 빈 결과가 그대로
-        # 다음 단계(lift-result) 까지 흘러가는 것을 방지한다. 실제 fatal 분류는 lift-result 의
-        # f06.hasFatal 에서 다시 한 번 확정하므로 여기서는 경고만 누적하고 진행한다.
-        if run.returncode != 0:
-            engine_output += (
-                f"\n[Warning] Nastran exit code {run.returncode} — "
-                f"F06 결과 신뢰도가 낮을 수 있습니다 (FATAL/메커니즘 가능성)."
-            )
-        if not os.path.exists(lifting_f06):
-            raise RuntimeError(f"Nastran F06 파일이 생성되지 않았습니다: {lifting_f06}")
+            # 3. Nastran SOL 101 실행
+            nastran_exe = _resolve_nastran_exe()
+            if not nastran_exe:
+                raise RuntimeError(
+                    f"Nastran 실행 파일을 찾을 수 없습니다 — 기본 경로 {_DEFAULT_NASTRAN_EXE} 또는 환경변수 NASTRAN_EXE 를 지정하세요."
+                )
 
-        # 4. lift-result — F06 → Studio 매핑 JSON
-        update_progress(job_id, 80, "F06 결과 매핑 중...")
-        result_args = build_nastran_bridge_command(
-            "lift-result", lifting_meta,
-            "--f06", lifting_f06,
-            "-o", result_json,
-            "--allowable-mpa", str(allowable_mpa),
-        )
-        logger.info("[UnitStructural] result cmd: %s (cwd=%s)", " ".join(result_args), bdf_dir)
-        # 사용자가 이미 취소를 요청했으면 다음 단계를 시작하지 않는다.
-        # (subprocess.run 은 블로킹이라 중도 중단이 불가능해 '띄우기 전'이 유일한 차단점이다.)
-        if is_cancel_requested(job_id):
-            raise JobCancelledError(CANCELLED_MESSAGE)
-        result_started = time.time()
-        rmap = subprocess.run(
-            result_args, cwd=bdf_dir, env=bridge_env(),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300,
-        )
-        rmap_log = _decode_completed(rmap)
-        engine_output += "\n" + rmap_log
-        result_payload, result_note = load_lift_result(rmap, result_json, rmap_log, result_started)
-        if result_note:
-            engine_output += "\n" + result_note
+            update_progress(job_id, 40, "Nastran 실행 중...")
+            # scr=yes(스크래치 DB 사용 후 정리)·old=no(기존 DB 버전범프/거부 방지)·batch=no —
+            # ModelFlow 경로(_run_nastran_on_bdf)와 동일한 표준 호출. 같은 폴더 반복 실행 시
+            # 이전 .DBALL/.MASTER 로 인한 실패·버전범프를 막는다(F7, 2026-07-07).
+            nastran_args = [nastran_exe, lifting_bdf, "scr=yes", "old=no", "batch=no"]
+            logger.info("[UnitStructural] nastran cmd: %s (cwd=%s)", " ".join(nastran_args), bdf_dir)
+            # 다시 풀 때 앞 회차 F06 이 지워지지 않고 남으면(백신, DRM 이 잡고 있음) 이번 meta 와 섞인다 —
+            # 이번 회차에 새로 쓰인 F06 인지 아래에서 수정 시각으로 확인한다.
+            nastran_started = time.time()
+            # nastran.exe 는 solver 를 손자 프로세스로 띄우므로 timeout 시 트리 kill 이 필요하다.
+            run = run_subprocess_killtree(
+                nastran_args, cwd=bdf_dir,
+                timeout=1800,  # SOL 101 + 모델 크기 고려해 30분 여유
+                job_id=job_id,  # 취소 시 nastran 트리를 공용 API 가 회수할 수 있게 등록
+            )
+            engine_output += "\n" + _decode_completed(run)
+            # Nastran 의 비정상 종료(returncode != 0) 는 F06 가 존재해도 결과 신뢰성이 없을 수 있다.
+            # FATAL 9050(Mechanism) 등의 케이스가 returncode != 0 으로 끝나면서 빈 결과가 그대로
+            # 다음 단계(lift-result) 까지 흘러가는 것을 방지한다. 실제 fatal 분류는 lift-result 의
+            # f06.hasFatal 에서 다시 한 번 확정하므로 여기서는 경고만 누적하고 진행한다.
+            if run.returncode != 0:
+                engine_output += (
+                    f"\n[Warning] Nastran exit code {run.returncode} — "
+                    f"F06 결과 신뢰도가 낮을 수 있습니다 (FATAL/메커니즘 가능성)."
+                )
+            if not os.path.exists(lifting_f06):
+                raise RuntimeError(f"Nastran F06 파일이 생성되지 않았습니다: {lifting_f06}")
+            if os.path.getmtime(lifting_f06) < nastran_started - 2:
+                raise RuntimeError(f"Nastran 이 이번 해석의 F06 을 쓰지 않았습니다(앞 해석의 파일이 남음): {lifting_f06}")
+
+            # 4. lift-result — F06 → Studio 매핑 JSON
+            update_progress(job_id, 80, "F06 결과 매핑 중...")
+            result_args = build_nastran_bridge_command(
+                "lift-result", lifting_meta,
+                "--f06", lifting_f06,
+                "-o", result_json,
+                "--allowable-mpa", str(allowable_mpa),
+            )
+            logger.info("[UnitStructural] result cmd: %s (cwd=%s)", " ".join(result_args), bdf_dir)
+            # 사용자가 이미 취소를 요청했으면 다음 단계를 시작하지 않는다.
+            # (subprocess.run 은 블로킹이라 중도 중단이 불가능해 '띄우기 전'이 유일한 차단점이다.)
+            if is_cancel_requested(job_id):
+                raise JobCancelledError(CANCELLED_MESSAGE)
+            result_started = time.time()
+            rmap = subprocess.run(
+                result_args, cwd=bdf_dir, env=bridge_env(),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300,
+            )
+            rmap_log = _decode_completed(rmap)
+            engine_output += "\n" + rmap_log
+            result_payload, result_note = load_lift_result(rmap, result_json, rmap_log, result_started)
+            if result_note:
+                engine_output += "\n" + result_note
+
+            rerun = (result_payload.get("summary") or {}).get("slackRerun") or {}
+            next_slack = sorted({int(v) for v in rerun.get("dropLugNodeIds") or []})
+            if (not result_payload.get("meta", {}).get("hasFatal")
+                    and next_slack and next_slack != slack_lug_ids):
+                if slack_passes >= MAX_SLACK_RERUNS:
+                    # 횟수를 다 썼는데 아직 뺄 슬링이 남았다 — 끝난 것처럼 보이지 않게 아래에서 경고한다.
+                    slack_unconverged = True
+                    break
+                slack_passes += 1
+                slack_lug_ids = next_slack
+                engine_output += (
+                    f"\n[슬링 늘어짐] Lug {rerun.get('compressedLugNodeId')} 슬링이 압축"
+                    f"({rerun.get('compressedForceN')} N) — 빼고 다시 해석합니다 ({slack_passes}회째)"
+                )
+                update_progress(job_id, 85, f"늘어진 슬링을 빼고 다시 해석합니다 ({slack_passes}회째)...")
+                if is_cancel_requested(job_id):
+                    raise JobCancelledError(CANCELLED_MESSAGE)
+                _clear_stale_outputs()
+                continue
+            break
+
+        if slack_unconverged:
+            slack_note = (
+                f"슬링을 {MAX_SLACK_RERUNS}번까지 빼고 다시 풀었지만 압축 슬링이 남았습니다. "
+                "이 결과는 실제 자세와 다를 수 있습니다. 권상점 배치를 확인하세요."
+            )
+            result_payload.setdefault("warnings", []).insert(0, slack_note)
+            engine_output += "\n[Warning] " + slack_note
+            try:
+                with open(result_json, "w", encoding="utf-8") as fh:
+                    json.dump(result_payload, fh, ensure_ascii=False)
+            except OSError as slack_error:
+                raise RuntimeError(f"결과 JSON 에 슬링 경고를 쓰지 못했습니다: {slack_error}")
 
         # 소모듈 Case 표식 — Studio 와 WorkBench 가 '어느 소모듈의 결과인가' 를 결과 JSON 에서 읽는다.
         # Studio 는 이 표식이 없으면(옛 서버) 결과를 버린다: 옛 서버는 Case 이름을 모르고 글로벌 모델로 풀기 때문이다.
@@ -511,6 +565,8 @@ def task_execute_unit_structural(
             "allowableMPa":      allowable_mpa,
             "summary":           result_summary,
             "warnings":          result_payload.get("warnings", []),
+            # 늘어진 슬링을 빼고 다시 푼 횟수(훅 하나 overCog 만, 0 이면 한 번에 끝남).
+            "slackRerunCount":   slack_passes,
         }
         if case_block is not None:
             result_data["caseId"] = case_block["id"]
