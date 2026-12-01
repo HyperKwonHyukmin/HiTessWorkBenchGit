@@ -232,9 +232,18 @@ def ensure_council_columns(*, engine=None) -> None:
     }, engine=engine)
 
 
+def ensure_external_app_registration_columns(*, engine=None) -> None:
+    """등록 외부 앱의 http/https 선택과 고정 인증서 칸(2026-12-01). 기존 행은 http 그대로."""
+    _add_missing_columns("external_app_registrations", {
+        "scheme": "ALTER TABLE external_app_registrations ADD COLUMN scheme VARCHAR(5) NOT NULL DEFAULT 'http'",
+        "tls_cert_pem": "ALTER TABLE external_app_registrations ADD COLUMN tls_cert_pem TEXT NULL",
+    }, engine=engine)
+
+
 def run_schema_bootstrap(*, engine=None) -> None:
     """기존 호출은 production engine을, 테스트는 주입된 engine을 사용합니다."""
     ensure_council_columns(engine=engine)
+    ensure_external_app_registration_columns(engine=engine)
     ensure_app_settings_columns(engine=engine)
     ensure_notice_columns(engine=engine)
     ensure_user_columns(engine=engine)

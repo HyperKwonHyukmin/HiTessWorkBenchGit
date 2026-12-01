@@ -1,12 +1,13 @@
 /// <summary>
 /// App Settings — 외부 앱 등록·수정 창.
 ///
-/// 외부 개발자가 만든 웹앱의 IP·Port 와 카드 정보(이름·분류·그림·설명)를 넣고 [등록]하면
+/// 외부 개발자가 만든 웹앱의 프로토콜(http/https)·IP·Port 와 카드 정보(이름·분류·그림·설명)를 넣고 [등록]하면
 /// 곧바로 카탈로그 카드와 실행 입구(/external-apps/<주소 이름> → IP:Port/<사번>)가 생긴다.
+/// https 는 [연결 확인]·[저장] 때 앱이 내민 인증서를 받아 그것 하나만 믿는다(자체 서명 인증서 가능).
 /// 서비스 상태·점검 안내는 다른 App 처럼 [설정] 창에서 바꾼다.
 /// </summary>
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Copy, Loader2, PlugZap, Save, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Copy, Loader2, Lock, PlugZap, Save, Trash2, XCircle } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import { ART_LABELS, CardArtPicker, CategorySelect } from './CardMetaFields';
@@ -38,6 +39,14 @@ const STATUS_OPTIONS = [
 
 const MAX_TAGS = 12;
 
+const SCHEME_OPTIONS = [
+  { value: 'http', label: 'http' },
+  { value: 'https', label: 'https' },
+];
+
+/** 인증서 지문은 앞 4묶음만 보여 준다(전체는 title 로). */
+const shortFingerprint = (sha256) => (sha256 ? `${sha256.split(':').slice(0, 4).join(':')}…` : '');
+
 const inputCls = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200';
 const monoInputCls = `${inputCls} font-mono`;
 
@@ -67,7 +76,38 @@ function buildForm(registration) {
     devStatus: registration?.dev_status ?? 'Active',
     host: registration?.host ?? '',
     port: registration?.port != null ? String(registration.port) : '',
+    scheme: registration?.scheme === 'https' ? 'https' : 'http',
   };
+}
+
+/** https 앱이 믿을 인증서 안내 — 지금 믿는 것과 [연결 확인]으로 새로 받은 것. */
+function HttpsCertNote({ current, pending }) {
+  const changed = pending && current && pending.sha256 !== current.sha256;
+  const shown = pending || current;
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+      {shown ? (
+        <p className="flex flex-wrap items-center gap-x-1.5">
+          <Lock size={11} className="text-slate-400" aria-hidden="true" />
+          <span className="font-bold text-slate-700">
+            {pending ? (current ? (changed ? '새로 받은 인증서' : '받은 인증서(지금과 같음)') : '받은 인증서') : '믿는 인증서'}
+          </span>
+          <span className="font-mono" title={shown.sha256}>SHA-256 {shortFingerprint(shown.sha256)}</span>
+          {shown.subject && <span className="font-mono text-slate-500">{shown.subject}</span>}
+          <span className={shown.expired ? 'font-bold text-red-600' : 'text-slate-500'}>
+            만료 {shown.not_after}{shown.expired ? '(만료됨)' : ''}
+          </span>
+        </p>
+      ) : null}
+      <p className="text-slate-500">
+        {changed
+          ? '저장하면 이 인증서로 바꿉니다. 앱 담당자가 인증서를 새로 만든 것이 맞는지 확인하세요.'
+          : shown
+            ? 'WorkBench 는 이 인증서 하나만 믿고 연결합니다(자체 서명 인증서 가능). 앱 인증서가 바뀌면 [연결 확인] 후 저장하세요.'
+            : 'https 앱은 서버가 떠 있어야 등록됩니다. [연결 확인]으로 인증서를 받거나, [등록]을 누르면 그때 받아 옵니다.'}
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -90,6 +130,8 @@ export default function RegisteredAppEditorModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [probe, setProbe] = useState(null); // { state: 'checking'|'ok'|'fail', message }
+  // https [연결 확인]이 받아 온 앱 인증서 { pem, sha256, subject, not_after, expired } — 저장할 때 함께 보낸다.
+  const [pendingCert, setPendingCert] = useState(null);
   const [notesOpen, setNotesOpen] = useState(false);
   // 폼을 다시 채울 때마다 올린다 — 분류 칸이 새 값으로 '직접 입력' 여부를 다시 정하게.
   const [formVersion, setFormVersion] = useState(0);
@@ -103,6 +145,7 @@ export default function RegisteredAppEditorModal({
     setSubmitted(false);
     setServerError('');
     setProbe(null);
+    setPendingCert(null);
     // categories 는 목록이 바뀔 때마다 새 배열이라 의존성에서 뺀다(열 때 한 번만 맞춘다).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, registration]);
@@ -139,6 +182,7 @@ export default function RegisteredAppEditorModal({
     slug: form.slug.trim(),
     host: errors.endpoint ? '' : form.host.trim(),
     port: errors.endpoint ? '' : form.port,
+    scheme: form.scheme,
     server: API_BASE_URL,
   };
   const developerNotes = buildDeveloperNotes(noteInput);
@@ -156,8 +200,9 @@ export default function RegisteredAppEditorModal({
     if (errors.endpoint) return;
     setProbe({ state: 'checking', message: '확인 중…' });
     try {
-      const { data } = await probeExternalApp(form.host.trim(), Number(form.port));
+      const { data } = await probeExternalApp(form.host.trim(), Number(form.port), form.scheme);
       setProbe({ state: data.ok ? 'ok' : 'fail', message: `${data.url} — ${data.message}` });
+      setPendingCert(form.scheme === 'https' && data.cert?.pem ? data.cert : null);
     } catch (err) {
       setProbe({ state: 'fail', message: err?.response?.data?.detail || '연결 확인에 실패했습니다.' });
     }
@@ -175,6 +220,9 @@ export default function RegisteredAppEditorModal({
       contributor: form.contributor.trim() || null,
       host: form.host.trim(),
       port: Number(form.port),
+      scheme: form.scheme,
+      // 비워 보내면 서버가 저장할 때 앱에서 인증서를 받아 온다(주소가 그대로면 지금 것을 유지).
+      ...(form.scheme === 'https' && pendingCert?.pem ? { tls_cert_pem: pendingCert.pem } : {}),
     };
     setSaving(true);
     try {
@@ -405,11 +453,32 @@ export default function RegisteredAppEditorModal({
         {/* 접속 주소 */}
         <section className="space-y-2">
           <h4 className="text-[11px] font-bold text-slate-600">접속 주소</h4>
-          <div className="grid grid-cols-[1fr_7rem_auto] items-start gap-2">
+          <div className="grid grid-cols-[auto_1fr_7rem_auto] items-start gap-2">
+            {/* 프로토콜 — 앱 서버가 http 로 떠 있는지 https 로 떠 있는지(외부 개발자에게 확인) */}
+            <div role="radiogroup" aria-label="프로토콜" className="inline-flex rounded-lg border border-slate-200 p-0.5">
+              {SCHEME_OPTIONS.map(option => {
+                const active = form.scheme === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => { patch('scheme', option.value); setProbe(null); setPendingCert(null); }}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-mono text-xs font-bold transition-colors cursor-pointer ${
+                      active ? 'bg-[#002554] text-white' : 'text-slate-500 hover:bg-slate-50'
+                    }`}
+                  >
+                    {option.value === 'https' && <Lock size={11} aria-hidden="true" />}
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
             <input
               type="text"
               value={form.host}
-              onChange={(e) => { patch('host', e.target.value); setProbe(null); }}
+              onChange={(e) => { patch('host', e.target.value); setProbe(null); setPendingCert(null); }}
               maxLength={15}
               spellCheck={false}
               aria-label="IP"
@@ -420,7 +489,7 @@ export default function RegisteredAppEditorModal({
               type="text"
               inputMode="numeric"
               value={form.port}
-              onChange={(e) => { patch('port', e.target.value.replace(/[^0-9]/g, '')); setProbe(null); }}
+              onChange={(e) => { patch('port', e.target.value.replace(/[^0-9]/g, '')); setProbe(null); setPendingCert(null); }}
               maxLength={5}
               aria-label="Port"
               placeholder="Port"
@@ -441,7 +510,7 @@ export default function RegisteredAppEditorModal({
               <p className="text-[11px] font-bold text-red-600">{errors.endpoint}</p>
             ) : (
               <p className="text-[11px] text-slate-500">
-                사용자는 <span className="font-mono">{`http://${form.host.trim()}:${form.port}/<사번>`}</span>(으)로 연결됩니다
+                사용자는 <span className="font-mono">{`${form.scheme}://${form.host.trim()}:${form.port}/<사번>`}</span>(으)로 연결됩니다
                 {form.slug && <> (WorkBench 입구 <span className="font-mono">/external-apps/{form.slug}</span>)</>}.
               </p>
             )
@@ -450,8 +519,11 @@ export default function RegisteredAppEditorModal({
             <p className={`flex items-center gap-1.5 text-[11px] font-bold ${probe.state === 'ok' ? 'text-emerald-700' : 'text-amber-700'}`}>
               {probe.state === 'ok' ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
               {probe.message}
-              {probe.state !== 'ok' && <span className="font-normal text-slate-500">— 서버가 아직 안 떠 있어도 등록은 됩니다.</span>}
+              {probe.state !== 'ok' && form.scheme === 'http' && <span className="font-normal text-slate-500">— 서버가 아직 안 떠 있어도 등록은 됩니다.</span>}
             </p>
+          )}
+          {form.scheme === 'https' && (
+            <HttpsCertNote current={isCreate ? null : registration?.tls_cert} pending={pendingCert} />
           )}
         </section>
 

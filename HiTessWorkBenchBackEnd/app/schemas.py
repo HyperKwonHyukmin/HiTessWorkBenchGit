@@ -190,6 +190,7 @@ class ExternalAppEndpointResponse(BaseModel):
     # App Settings 에서 등록한 앱이면 True — 주소는 등록 정보 자체를 고친다(오버라이드 아님).
     registered: bool = False
     slug: Optional[str] = None
+    scheme: str = "http"
 
 
 class ExternalAppRegistrationPublic(BaseModel):
@@ -210,6 +211,9 @@ class ExternalAppRegistrationPublic(BaseModel):
 class ExternalAppRegistrationAdmin(ExternalAppRegistrationPublic):
     host: str
     port: int
+    scheme: str = "http"
+    # https 일 때 프록시가 믿는 앱 인증서 요약 {sha256, subject, not_after, expired}. PEM 원문은 싣지 않는다.
+    tls_cert: Optional[dict] = None
     created_by: Optional[str] = None
     created_at: Optional[str] = None
     updated_by: Optional[str] = None
@@ -228,6 +232,9 @@ class ExternalAppRegistrationCreate(BaseModel):
     dev_status: str = "Active"
     host: str
     port: int
+    scheme: str = "http"
+    # https 일 때 믿을 앱 인증서(등록 창의 [연결 확인]이 받아 온 것). 비우면 저장할 때 서버가 받아 온다.
+    tls_cert_pem: Optional[str] = None
 
 
 class ExternalAppRegistrationUpdate(BaseModel):
@@ -242,6 +249,8 @@ class ExternalAppRegistrationUpdate(BaseModel):
     dev_status: Optional[str] = None
     host: Optional[str] = None
     port: Optional[int] = None
+    scheme: Optional[str] = None
+    tls_cert_pem: Optional[str] = None
 
 
 class UserGuideCreate(BaseModel):

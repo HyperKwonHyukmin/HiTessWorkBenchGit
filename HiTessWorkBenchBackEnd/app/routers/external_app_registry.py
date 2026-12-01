@@ -12,11 +12,13 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from .. import database, models, schemas
 from ..dependencies import require_admin, require_auth
 from ..services import app_settings as app_settings_service
 from ..services import external_app_registry as registry
+from ..services import external_app_tls
 from ..services.activity_service import log_activity
 from ..services.program_registry import resolve_program
 from .external_apps import external_app_configs, registered_app_proxy_path
@@ -57,6 +59,57 @@ def _validate_host_port(host, port) -> tuple[str, int]:
     if not app_settings_service.is_valid_external_port(port):
         raise HTTPException(status_code=422, detail="Port는 1~65535 사이의 숫자여야 합니다.")
     return host_text, port
+
+
+def _validate_scheme(value) -> str:
+    scheme = str(value or "http").strip().lower()
+    if scheme not in external_app_tls.VALID_SCHEMES:
+        raise HTTPException(status_code=422, detail="프로토콜은 http 또는 https 중 하나여야 합니다.")
+    return scheme
+
+
+def _resolve_tls_cert(
+    scheme: str,
+    host: str,
+    port: int,
+    *,
+    sent_pem: str | None,
+    stored_pem: str | None,
+    endpoint_changed: bool,
+) -> str | None:
+    """https 앱이 믿을 인증서를 정한다. http 면 None(남아 있던 인증서도 지운다).
+
+    순서: 등록 창이 [연결 확인]으로 받아 보낸 것 → 주소가 그대로면 저장돼 있던 것 → 지금 앱에서 받아 온 것.
+    https 인데 인증서를 못 받으면 저장하지 않는다(저장해도 프록시가 연결하지 못한다).
+    """
+    if scheme != "https":
+        return None
+    if sent_pem:
+        try:
+            pem = external_app_tls.normalize_cert_pem(sent_pem)
+        except external_app_tls.CertificateError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    elif stored_pem and not endpoint_changed:
+        return stored_pem
+    else:
+        try:
+            pem = external_app_tls.normalize_cert_pem(external_app_tls.fetch_server_certificate(host, port))
+        except external_app_tls.CertificateError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"https 앱의 인증서를 받지 못해 저장하지 않았습니다 — {exc} "
+                    "https 는 앱 서버가 떠 있어야 등록할 수 있습니다(그 인증서만 믿기 때문)."
+                ),
+            ) from exc
+    # 만료된 인증서는 믿어도 연결이 거부된다(OpenSSL 이 고정 인증서의 만료도 검사) — 저장하지 않는다.
+    info = external_app_tls.cert_info(pem) or {}
+    if info.get("expired"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"앱 인증서가 만료되었습니다({info.get('not_after')}). 앱 담당자에게 새 인증서를 만들어 달라고 한 뒤 다시 저장하세요.",
+        )
+    return pem
 
 
 def _validate_common(fields: dict) -> dict:
@@ -159,6 +212,7 @@ def create_registered_app(
 
     fields = _validate_common(payload.model_dump())
     host, port = _validate_host_port(payload.host, payload.port)
+    scheme = _validate_scheme(payload.scheme)
 
     duplicate = (
         db.query(models.ExternalAppRegistration)
@@ -179,11 +233,17 @@ def create_registered_app(
             detail = f"App 이름 '{title}' 는 이미 등록되어 있습니다. 다른 이름을 입력하세요."
         raise HTTPException(status_code=409, detail=detail)
 
+    # 이름 검사를 모두 통과한 뒤에만 앱에 접속한다(https 인증서 받기).
+    tls_cert_pem = _resolve_tls_cert(
+        scheme, host, port, sent_pem=payload.tls_cert_pem, stored_pem=None, endpoint_changed=True,
+    )
     row = models.ExternalAppRegistration(
         slug=slug,
         title=title,
         host=host,
         port=port,
+        scheme=scheme,
+        tls_cert_pem=tls_cert_pem,
         created_by=current_admin,
         updated_by=current_admin,
         **fields,
@@ -197,7 +257,7 @@ def create_registered_app(
         db,
         employee_id=current_admin,
         action_type="external_app_registered",
-        action_detail={"slug": slug, "title": title, "host": host, "port": port},
+        action_detail={"slug": slug, "title": title, "scheme": scheme, "host": host, "port": port},
         status="success",
         ip_address=_client_ip(request),
     )
@@ -217,7 +277,7 @@ def update_registered_app(
 ):
     sent = payload.model_dump(exclude_unset=True)
     # 필수 칸에 null 을 보내면 지우는 게 아니라 잘못된 요청이다.
-    for required in ("mode", "category", "dev_status", "host", "port"):
+    for required in ("mode", "category", "dev_status", "host", "port", "scheme"):
         if required in sent and sent[required] is None:
             raise HTTPException(status_code=422, detail=f"{required} 는 비울 수 없습니다.")
     fields = _validate_common(sent)
@@ -227,6 +287,22 @@ def update_registered_app(
         host, port = _validate_host_port(sent.get("host", row.host), sent.get("port", row.port))
         fields["host"] = host
         fields["port"] = port
+    current_scheme = row.scheme or "http"
+    scheme = _validate_scheme(sent["scheme"]) if "scheme" in sent else current_scheme
+    target_host = fields.get("host", row.host)
+    target_port = fields.get("port", row.port)
+    endpoint_changed = (target_host, target_port, scheme) != (row.host, row.port, current_scheme)
+    # 주소나 인증서가 바뀔 때만 앱에 접속한다(설명만 고칠 때 앱이 꺼져 있어도 저장되게).
+    if endpoint_changed or sent.get("tls_cert_pem"):
+        fields["scheme"] = scheme
+        fields["tls_cert_pem"] = _resolve_tls_cert(
+            scheme,
+            target_host,
+            target_port,
+            sent_pem=sent.get("tls_cert_pem"),
+            stored_pem=row.tls_cert_pem,
+            endpoint_changed=endpoint_changed,
+        )
 
     for field, value in fields.items():
         setattr(row, field, value)
@@ -277,6 +353,12 @@ def delete_registered_app(
 class ProbeRequest(BaseModel):
     host: str
     port: int
+    scheme: str = "http"
+
+
+def _probe_message(response: httpx.Response) -> tuple[bool, str]:
+    ok = response.status_code < 500
+    return ok, (f"응답 {response.status_code}" if ok else f"서버 오류 {response.status_code}")
 
 
 @router.post("/api/admin/external-app-registry/probe")
@@ -284,20 +366,53 @@ async def probe_external_app(
     payload: ProbeRequest,
     _admin_id: str = Depends(require_admin),
 ):
-    """등록 전에 그 주소에서 앱이 응답하는지 확인한다(관리자 전용)."""
+    """등록 전에 그 주소에서 앱이 응답하는지 확인한다(관리자 전용).
+
+    https 면 앱이 내민 인증서를 받아 그 인증서로 실제 연결까지 해 보고, 인증서 요약과 PEM 을 돌려준다.
+    등록 창은 그 PEM 을 저장 때 함께 보내 프록시가 그 인증서 하나만 믿게 한다.
+    """
     host, port = _validate_host_port(payload.host, payload.port)
-    url = f"http://{host}:{port}/"
+    scheme = _validate_scheme(payload.scheme)
+    url = f"{scheme}://{host}:{port}/"
+    timeout = httpx.Timeout(PROBE_TIMEOUT_SECONDS)
+
+    if scheme == "http":
+        try:
+            async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
+                response = await client.get(url)
+        except httpx.RequestError as exc:
+            return {"ok": False, "url": url, "message": f"연결할 수 없습니다: {exc.__class__.__name__}"}
+        ok, message = _probe_message(response)
+        if response.status_code == 400 and "https" in response.text[:500].lower():
+            ok, message = False, "앱이 https 로만 받는 것 같습니다. https 를 고르세요."
+        return {"ok": ok, "url": url, "status": response.status_code, "message": message}
+
+    try:
+        pem = await run_in_threadpool(external_app_tls.fetch_server_certificate, host, port)
+        pem = external_app_tls.normalize_cert_pem(pem)
+    except external_app_tls.CertificateError as exc:
+        return {"ok": False, "url": url, "message": str(exc)}
+    info = external_app_tls.cert_info(pem) or {}
+    if info.get("expired"):
+        # PEM 은 싣지 않는다 — 등록 창이 만료 인증서를 저장하지 않게.
+        return {
+            "ok": False,
+            "url": url,
+            "cert": info,
+            "message": f"앱 인증서가 만료되었습니다({info.get('not_after')}). 앱 담당자에게 새 인증서를 요청하세요.",
+        }
+    cert = {**info, "pem": pem}
     try:
         async with httpx.AsyncClient(
-            follow_redirects=False, timeout=httpx.Timeout(PROBE_TIMEOUT_SECONDS)
+            verify=external_app_tls.pinned_ssl_context(pem), follow_redirects=False, timeout=timeout
         ) as client:
             response = await client.get(url)
     except httpx.RequestError as exc:
-        return {"ok": False, "url": url, "message": f"연결할 수 없습니다: {exc.__class__.__name__}"}
-    ok = response.status_code < 500
-    return {
-        "ok": ok,
-        "url": url,
-        "status": response.status_code,
-        "message": f"응답 {response.status_code}" if ok else f"서버 오류 {response.status_code}",
-    }
+        return {
+            "ok": False,
+            "url": url,
+            "cert": cert,
+            "message": f"인증서는 받았지만 연결하지 못했습니다: {exc.__class__.__name__}",
+        }
+    ok, message = _probe_message(response)
+    return {"ok": ok, "url": url, "status": response.status_code, "message": message, "cert": cert}

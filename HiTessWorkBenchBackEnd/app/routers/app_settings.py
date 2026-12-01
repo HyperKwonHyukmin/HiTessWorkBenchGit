@@ -12,6 +12,7 @@
 값이기 때문이다. 쓰기는 관리자 전용이다.
 """
 from datetime import datetime
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -96,6 +97,7 @@ def list_external_app_endpoints(
             host=host,
             port=port,
             overridden=(host, port) != (default_host, default_port),
+            scheme=urlparse(config.upstream).scheme or "http",
         ))
     for registration in external_app_registry.load_registrations(db, use_cache=False).values():
         result.append(schemas.ExternalAppEndpointResponse(
@@ -108,6 +110,7 @@ def list_external_app_endpoints(
             overridden=False,
             registered=True,
             slug=registration["slug"],
+            scheme=registration.get("scheme") or "http",
         ))
     return result
 

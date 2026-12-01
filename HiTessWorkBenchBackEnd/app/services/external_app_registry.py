@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from . import app_settings as app_settings_service
+from . import external_app_tls
 
 # 주소 이름: 소문자·숫자·하이픈, 2~40자, 하이픈으로 시작·끝 금지.
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])$")
@@ -72,6 +73,10 @@ def row_to_dict(row: models.ExternalAppRegistration) -> dict:
         "dev_status": row.dev_status,
         "host": row.host,
         "port": row.port,
+        "scheme": row.scheme if row.scheme in external_app_tls.VALID_SCHEMES else "http",
+        # 프록시 내부용(관리자 응답에는 요약 tls_cert 만 싣는다).
+        "tls_cert_pem": row.tls_cert_pem or None,
+        "tls_cert": external_app_tls.cert_info(row.tls_cert_pem),
         "created_by": row.created_by,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_by": row.updated_by,
@@ -94,11 +99,8 @@ def load_registrations(db: Session, *, use_cache: bool = True) -> dict[str, dict
             if _cache is not None and time.monotonic() < _cache_expires_at:
                 return _cache
 
-    rows = (
-        db.query(models.ExternalAppRegistration)
-        .order_by(models.ExternalAppRegistration.title.asc())
-        .all()
-    )
+    # 정렬은 파이썬에서 한다 — 행에 TEXT(인증서)·JSON(태그)이 있어 MySQL ORDER BY 정렬 버퍼를 쓰지 않게.
+    rows = sorted(db.query(models.ExternalAppRegistration).all(), key=lambda row: row.title or "")
     registrations = {row.slug: row_to_dict(row) for row in rows}
     with _cache_lock:
         _cache = registrations

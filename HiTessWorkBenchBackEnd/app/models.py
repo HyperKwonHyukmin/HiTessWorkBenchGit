@@ -297,6 +297,9 @@ class ExternalAppRegistration(Base):
   dev_status = Column(String(20), nullable=False, default="Active")
   host = Column(String(253), nullable=False)
   port = Column(Integer, nullable=False)
+  # 앱 쪽 프로토콜(2026-12-01). https 면 tls_cert_pem 에 등록 때 받은 앱 인증서를 두고 그것만 믿는다.
+  scheme = Column(String(5), nullable=False, default="http")
+  tls_cert_pem = Column(Text, nullable=True)
   created_by = Column(String(50), nullable=True)
   created_at = Column(DateTime(timezone=True), default=datetime.now)
   updated_by = Column(String(50), nullable=True)

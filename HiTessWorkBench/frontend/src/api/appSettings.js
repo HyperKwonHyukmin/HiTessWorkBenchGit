@@ -59,8 +59,8 @@ export const deleteRegisteredApp = (slug) =>
   axios.delete(`${REGISTRY_ADMIN_URL()}/${encodeURIComponent(slug)}`, { headers: getAuthHeaders() });
 
 /** 등록 전 연결 확인: { ok, url, status?, message } */
-export const probeExternalApp = (host, port) =>
-  axios.post(`${REGISTRY_ADMIN_URL()}/probe`, { host, port }, { headers: getAuthHeaders() });
+export const probeExternalApp = (host, port, scheme = 'http') =>
+  axios.post(`${REGISTRY_ADMIN_URL()}/probe`, { host, port, scheme }, { headers: getAuthHeaders() });
 
 /** 등록 외부 앱 전체(관리자 전용, 접속 주소 포함) */
 export const getAdminRegisteredApps = () =>

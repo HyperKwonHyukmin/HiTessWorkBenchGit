@@ -384,6 +384,7 @@ JWKS(원격 공개키)와 `RS256` 을 지원하는 JWT 라이브러리를 쓰고
 | WebSocket | 지원하지 않습니다 |
 | 쿠키·localStorage | 모든 외부 App 이 WorkBench 주소 하나에서 열리므로 이름 앞에 App 이름을 붙이세요(예: `blockweld_…`). `wb_ext_` 로 시작하는 쿠키 이름은 쓸 수 없습니다 |
 | 공개키 접속 | 외부 App 서버에서 `10.14.42.145:9091` 에 접속할 수 없으면 알려 주세요. 공개키 파일을 따로 드립니다 |
+| http / https (2026-12-01) | 등록할 때 관리자가 고릅니다. **https 권장**(WorkBench 와 App 사이 토큰이 평문으로 흐르지 않음). 자체 서명 인증서여도 됩니다 — WorkBench 는 등록 때 App 이 내민 인증서 하나만 믿고 IP 이름은 검사하지 않습니다. 등록([연결 확인]) 때 App 이 https 로 떠 있어야 합니다. 인증서를 새로 만들면 연결이 끊기니(502) 바꾸기 전에 관리자에게 알려 주세요. 만드는 예: `openssl req -x509 -newkey rsa:2048 -nodes -days 825 -keyout key.pem -out cert.pem -subj "/CN=<App 이름>"`, Python 은 `uvicorn ... --ssl-keyfile key.pem --ssl-certfile cert.pem` |
 
 ## 7. 적용 순서와 점검
 

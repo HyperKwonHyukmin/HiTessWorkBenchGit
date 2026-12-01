@@ -11,9 +11,13 @@ from app.dependencies import require_auth
 from app.routers import external_apps
 from app.services import app_settings as app_settings_service
 from app.services import external_app_registry as registry
+from app.services import external_app_tls
 from app.services.external_app_access import ExternalAppAccessStore
+from app import schema_bootstrap
 
 BASE = "/api/admin/external-app-registry"
+# registered_proxy 가 가짜로 바꿔 끼우기 전의 진짜 클라이언트 함수(https 실제 연결 시험용).
+REAL_GET_REGISTERED_CLIENT = external_apps.get_registered_app_client
 
 VALID = {
     "slug": "block-lug",
@@ -191,7 +195,7 @@ def registered_proxy(admin_client, db_session, monkeypatch):
         )
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(external_apps, "get_registered_app_client", lambda: client)
+    monkeypatch.setattr(external_apps, "get_registered_app_client", lambda *_args: client)
 
     proxy_app = FastAPI()
     proxy_app.include_router(external_apps.router)
@@ -292,7 +296,7 @@ def test_slow_upstream_returns_clear_504(admin_client, registered_proxy, monkeyp
         raise httpx.ReadTimeout("timed out", request=request)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(slow))
-    monkeypatch.setattr(external_apps, "get_registered_app_client", lambda: client)
+    monkeypatch.setattr(external_apps, "get_registered_app_client", lambda *_args: client)
 
     with TestClient(proxy_app) as test_client:
         _launch(test_client, "block-lug")
@@ -300,3 +304,247 @@ def test_slow_upstream_returns_clear_504(admin_client, registered_proxy, monkeyp
 
     assert response.status_code == 504
     assert "30초 안에 응답하지 않았습니다" in response.json()["detail"]
+
+
+# ── http / https 선택 (2026-12-01) ───────────────────────────────
+
+import datetime as _dt
+import http.server
+import ssl
+import threading
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from sqlalchemy import create_engine, inspect, text
+
+
+def _self_signed(tmp_path, name, *, expired=False):
+    """외부 개발자가 흔히 만드는 모양 그대로 — 확장 항목도 IP 도 없는 자체 서명 인증서."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    now = _dt.datetime.now(_dt.timezone.utc) - (_dt.timedelta(days=60) if expired else _dt.timedelta(0))
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - _dt.timedelta(days=1))
+        .not_valid_after(now + _dt.timedelta(days=30))
+        .sign(key, hashes.SHA256())
+    )
+    cert_path = tmp_path / f"{name}.crt"
+    key_path = tmp_path / f"{name}.key"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+    ))
+    return cert_path, key_path
+
+
+class _AppHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        body = (
+            f"<html><body>path={self.path} "
+            f"assertion={'yes' if self.headers.get('x-hitess-assertion') else 'no'}</body></html>"
+        ).encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+def _serve(cert_files=None, port=0):
+    """127.0.0.1 에 진짜 앱 서버를 띄운다(cert_files 가 있으면 https)."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), _AppHandler)
+    if cert_files:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(*map(str, cert_files))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.fixture()
+def loopback_allowed(monkeypatch):
+    """시험 앱이 127.0.0.1 에 뜨므로 사설 대역 검사만 풀어 준다."""
+    monkeypatch.setattr(registry, "is_private_ipv4", lambda host: host == "127.0.0.1")
+    external_apps._registered_tls_clients.clear()
+    servers = []
+    yield servers
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+    external_apps._registered_tls_clients.clear()
+
+
+def _https_app(tmp_path, servers, name="app-one", port=0, expired=False):
+    cert_files = _self_signed(tmp_path, name, expired=expired)
+    server = _serve(cert_files, port=port)
+    servers.append(server)
+    return server.server_address[1], cert_files[0].read_text()
+
+
+def test_scheme_defaults_to_http_and_rejects_others(admin_client):
+    body = _create(admin_client).json()
+    assert body["scheme"] == "http" and body["tls_cert"] is None
+    assert _create(admin_client, slug="ftp-app", title="FTP App", scheme="ftp").status_code == 422
+
+
+def test_probe_https_returns_the_app_certificate(admin_client, tmp_path, loopback_allowed):
+    port, pem = _https_app(tmp_path, loopback_allowed)
+    data = admin_client.post(f"{BASE}/probe", json={"host": "127.0.0.1", "port": port, "scheme": "https"}).json()
+    assert data["ok"] is True, data
+    assert data["url"] == f"https://127.0.0.1:{port}/"
+    assert data["cert"]["sha256"] == external_app_tls.cert_info(pem)["sha256"]
+    assert data["cert"]["subject"] == "CN=app-one"
+    assert data["cert"]["pem"].startswith("-----BEGIN CERTIFICATE-----")
+
+
+def test_probe_https_against_http_app_explains(admin_client, loopback_allowed):
+    server = _serve()
+    loopback_allowed.append(server)
+    data = admin_client.post(
+        f"{BASE}/probe", json={"host": "127.0.0.1", "port": server.server_address[1], "scheme": "https"}
+    ).json()
+    assert data["ok"] is False
+    assert "http 를 고르세요" in data["message"]
+
+
+def test_https_registration_pins_certificate_and_proxies_over_tls(
+    admin_client, registered_proxy, tmp_path, loopback_allowed, monkeypatch,
+):
+    """등록 → 저장 때 인증서를 받아 고정 → 실제 TLS 로 프록시 → 앱 인증서가 바뀌면 이유가 적힌 502."""
+    proxy_app, _seen, _identity = registered_proxy
+    monkeypatch.setattr(external_apps, "get_registered_app_client", REAL_GET_REGISTERED_CLIENT)
+    port, pem = _https_app(tmp_path, loopback_allowed)
+
+    created = _create(admin_client, host="127.0.0.1", port=port, scheme="https")
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["scheme"] == "https"
+    assert body["tls_cert"]["sha256"] == external_app_tls.cert_info(pem)["sha256"]
+    assert "tls_cert_pem" not in body  # PEM 원문은 응답에 싣지 않는다
+
+    with TestClient(proxy_app) as client:
+        _launch(client, "block-lug")
+        page = client.get("/external-apps/block-lug/A100001")
+        health = client.get("/external-apps/block-lug/__wb_proxy_health")
+    assert page.status_code == 200, page.text
+    assert "path=/A100001" in page.text and "assertion=yes" in page.text
+    assert health.status_code == 200
+
+    # 앱 담당자가 인증서를 새로 만들어 같은 포트로 다시 띄운 경우
+    loopback_allowed.pop().shutdown()
+    _https_app(tmp_path, loopback_allowed, name="app-renewed", port=port)
+    external_apps._registered_tls_clients.clear()
+    with TestClient(proxy_app) as client:
+        _launch(client, "block-lug")
+        broken = client.get("/external-apps/block-lug/A100001")
+    assert broken.status_code == 502
+    assert "인증서가 WorkBench 가 믿는 인증서와 다릅니다" in broken.json()["detail"]
+    assert "[연결 확인] 후 저장" in broken.json()["detail"]
+
+    # 관리자가 [연결 확인] → 저장하면 새 인증서를 믿는다
+    probe = admin_client.post(f"{BASE}/probe", json={"host": "127.0.0.1", "port": port, "scheme": "https"}).json()
+    saved = admin_client.put(f"{BASE}/block-lug", json={"tls_cert_pem": probe["cert"]["pem"]})
+    assert saved.status_code == 200
+    assert saved.json()["tls_cert"]["subject"] == "CN=app-renewed"
+    registry.invalidate_cache()
+    external_apps._registered_tls_clients.clear()
+    with TestClient(proxy_app) as client:
+        _launch(client, "block-lug")
+        assert client.get("/external-apps/block-lug/A100001").status_code == 200
+
+
+def test_https_registration_needs_running_https_app(admin_client, loopback_allowed):
+    server = _serve()  # http 로 떠 있는 앱
+    loopback_allowed.append(server)
+    response = _create(admin_client, host="127.0.0.1", port=server.server_address[1], scheme="https")
+    assert response.status_code == 422
+    assert "인증서를 받지 못해 저장하지 않았습니다" in response.json()["detail"]
+    assert admin_client.get("/api/external-app-registry").json() == []
+
+
+def test_switching_back_to_http_drops_certificate(admin_client, registered_proxy, tmp_path, loopback_allowed):
+    proxy_app, seen, _identity = registered_proxy
+    port, _pem = _https_app(tmp_path, loopback_allowed)
+    assert _create(admin_client, host="127.0.0.1", port=port, scheme="https").status_code == 201
+
+    body = admin_client.put(f"{BASE}/block-lug", json={"scheme": "http"}).json()
+    assert body["scheme"] == "http" and body["tls_cert"] is None
+    with TestClient(proxy_app) as client:
+        _launch(client, "block-lug")
+        client.get("/external-apps/block-lug/A100001")
+    assert seen[-1]["url"] == f"http://127.0.0.1:{port}/A100001"
+    assert admin_client.put(f"{BASE}/block-lug", json={"scheme": None}).status_code == 422
+
+
+def test_bad_certificate_text_is_rejected(admin_client, tmp_path, loopback_allowed):
+    port, _pem = _https_app(tmp_path, loopback_allowed)
+    response = _create(admin_client, host="127.0.0.1", port=port, scheme="https", tls_cert_pem="not a cert")
+    assert response.status_code == 422
+
+
+def test_endpoint_list_reports_scheme(admin_client):
+    _create(admin_client)
+    rows = {row["app_key"]: row for row in admin_client.get("/api/admin/app-settings/external-apps").json()}
+    assert rows["Block Lug Planner"]["scheme"] == "http"
+    assert rows["Independent Tank Assessment"]["scheme"] == "https"
+    assert rows["Block Weld Assessment"]["scheme"] == "http"
+
+
+def test_schema_bootstrap_adds_scheme_columns_to_old_table():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE external_app_registrations (id INTEGER PRIMARY KEY, slug VARCHAR(40), host VARCHAR(253), port INT)"
+        ))
+        connection.execute(text("INSERT INTO external_app_registrations (slug, host, port) VALUES ('old', '10.0.0.1', 80)"))
+    schema_bootstrap.ensure_external_app_registration_columns(engine=engine)
+    schema_bootstrap.ensure_external_app_registration_columns(engine=engine)  # 두 번 불러도 같다
+    columns = {column["name"] for column in inspect(engine).get_columns("external_app_registrations")}
+    assert {"scheme", "tls_cert_pem"} <= columns
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT scheme FROM external_app_registrations")).scalar() == "http"
+
+
+def test_expired_certificate_is_not_trusted(admin_client, tmp_path, loopback_allowed):
+    """만료 인증서는 믿어도 연결이 거부되므로 [연결 확인]이 PEM 을 주지 않고, 저장도 거절한다."""
+    port, pem = _https_app(tmp_path, loopback_allowed, expired=True)
+    probe = admin_client.post(f"{BASE}/probe", json={"host": "127.0.0.1", "port": port, "scheme": "https"}).json()
+    assert probe["ok"] is False and "만료" in probe["message"]
+    assert "pem" not in probe["cert"]
+    created = _create(admin_client, host="127.0.0.1", port=port, scheme="https")
+    assert created.status_code == 422 and "만료" in created.json()["detail"]
+    sent = _create(admin_client, host="127.0.0.1", port=port, scheme="https", tls_cert_pem=pem)
+    assert sent.status_code == 422
+
+
+def test_expired_upstream_certificate_message():
+    config = external_apps._registered_app_config(
+        {"slug": "block-lug", "title": "Block Lug", "host": "10.0.0.1", "port": 443, "scheme": "https"}
+    )
+    detail = external_apps._upstream_error_detail(
+        config, httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired")
+    )
+    assert "만료" in detail and "새 인증서" in detail
+
+
+def test_editing_card_info_does_not_contact_https_app(admin_client, tmp_path, loopback_allowed):
+    """주소와 인증서가 그대로면 설명만 고칠 때 앱이 꺼져 있어도 저장된다."""
+    port, _pem = _https_app(tmp_path, loopback_allowed)
+    assert _create(admin_client, host="127.0.0.1", port=port, scheme="https").status_code == 201
+    loopback_allowed.pop().shutdown()
+    updated = admin_client.put(
+        f"{BASE}/block-lug",
+        json={"description": "바뀐 설명", "host": "127.0.0.1", "port": port, "scheme": "https"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["tls_cert"]["subject"] == "CN=app-one"

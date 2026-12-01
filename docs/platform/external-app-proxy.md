@@ -31,6 +31,17 @@ claims 이름을 그 사용자 정보(`employee_id`·`display_name`·`role`·`mo
 - **백엔드 보안 수정 커밋·푸시 `35fc57b`** (2026-11-04 — 145 `git pull`+재시작 반영, exe 무관·프론트 무관): ① `app_settings.py` `effective_external_endpoint` 가 `external_host` 오버라이드의 loopback/link-local/unspecified/localhost 거부(`_is_blocked_external_host`) — 관리자 오버라이드로 프록시를 내부 포트(MySQL 3306·Ollama 11434)로 돌리는 SSRF 피벗 차단, 신원/세션 경로 무관 ② `GUARDED_ROUTES` 에 `modelbuilder/solve`·`module-unit/export-bdf`·`groupmodule/cog` 등록(점검·개발 중 앱 우회 실행 fail-open 메움) ③ `viewers.py` `_find_zip` 의 `viewer_id` 를 `^[A-Za-z0-9_-]+$` 로 제한(백슬래시 `%5C`·`..` 경로탈출). 커밋 전 독립 리뷰 막아야함 0, 백엔드 테스트 169 통과. ⚠ 레거시 `hitessbeam.py` 무인증 다운로드는 **닫지 않음**(배포 exe 계약 `test_hitessbeam_legacy_client.py`, 2026-07-28 401 사고) — 네트워크 격리로만.
 - **외부 App 등록 규약 = `aud` 는 등록 slug** (2026-11-04 진단, BlockWeld_Test 401). 외부 App 이 `aud` 를 하드코딩하면(testkit `sample_app.py:16` 기본 `block-weld`) 등록 slug(예 `blockweld-test`)와 어긋나 App 이 **401 `SESSION_INVALID`** 를 낸다 — **WorkBench 수정 아님**, App 이 `aud` 를 등록 slug(설정값)로 맞춰야. 등록하면 `/external-apps/<slug>` 프록시·카탈로그 카드가 **동적 생성**(App 별 코드 변경 불필요)이고, 매 App 조건은 host=사설 IPv4(`is_private_ipv4`)·slug 비예약(`RESERVED_SLUGS`)·상태 Active·양방향 네트워크(게이트웨이→App, App→`145:9091/jwks`). 진단·외부 개발자 전달문서 `RecordMD/2026-11-04-external-app-aud-mismatch-handoff.md`.
 
+### 등록 외부 App 의 http / https 선택 (2026-12-01)
+
+App Settings 등록 창의 접속 주소 앞에 `http | https` 선택이 생겼다(예전엔 등록 App 이 모두 `http://` 고정 — `_registered_app_config`).
+- DB: `external_app_registrations.scheme`(기본 'http', 기존 행 그대로) + `tls_cert_pem`(TEXT). `schema_bootstrap.ensure_external_app_registration_columns` 가 서버 시작 때 보강. 목록은 TEXT 때문에 ORDER BY 대신 파이썬에서 정렬.
+- https = **인증서 고정**(Independent Tank 와 같은 방식, `services/external_app_tls.py`): [연결 확인]이 App 이 내민 인증서를 받아 화면에 지문과 만료를 보이고, 저장 때 그 PEM 을 보낸다. 안 보내면 저장할 때 서버가 받아 온다(App 이 https 로 떠 있지 않으면 422 로 저장 거부). 주소 이름 검사 끔, 엄격 검사 끔, 부분 체인 허용(사내 CA 단말 인증서도 고정 가능). 프록시는 인증서마다 클라이언트를 따로 둔다.
+- 인증서가 바뀌면 프록시가 502 '인증서가 WorkBench 가 믿는 인증서와 다릅니다 … [연결 확인] 후 저장' 을 낸다. 관리자 응답에는 요약(`tls_cert`)만, PEM 원문은 싣지 않는다.
+- 외부 개발자 안내(`utils/externalAppDeveloperNotes.js`, [안내 복사])가 고른 프로토콜에 맞춰 바뀐다(https 면 인증서 만드는 예 포함). 전달본 `RecordMD/2026-11-03-external-app-integration-handoff.md` 6절에도 한 줄.
+- 코드 앱 3개(Block Weld, Independent Tank, Heavy Block Lifting)는 그대로(코드 상수). App Settings 주소 표시가 각 앱의 실제 프로토콜을 보이게만 고침(`ExternalAppEndpointResponse.scheme`).
+- 시험: `tests/test_external_app_registry.py` 끝 9건(127.0.0.1 에 실제 자체 서명 https 서버를 띄워 등록 → TLS 프록시 → 인증서 교체 502 → 다시 저장). 70 MySQL 로 컬럼 보강과 등록·프록시·삭제 1회 확인(2026-12-01).
+- 반영 = 145 `git pull` + 백엔드 재시작(컬럼 자동 보강) + 프론트(exe) 재배포. 기존 등록 App(SubAssy, Lug Arrangement 등)은 http 로 그대로 동작하고, https 로 바꾸려면 App 담당자가 https 로 띄운 뒤 관리자가 등록 정보에서 https 선택 → [연결 확인] → 저장.
+
 ### Independent Tank HTTPS 전환 진행 (2026-11-25)
 
 - 커밋 `b87b501`(푸시함): 기본 주소 `https://127.0.0.1:31870/` + 인증서 고정 + `tests/test_independent_tank_tls.py`. 배포 = 145 `git pull` + 백엔드 재시작.

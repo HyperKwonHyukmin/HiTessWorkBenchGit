@@ -21,7 +21,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response, Stream
 from app import database, models
 from app.dependencies import require_auth
 from app.services import app_settings as app_settings_service
-from app.services import external_app_identity, external_app_registry
+from app.services import external_app_identity, external_app_registry, external_app_tls
 from app.services.external_app_access import (
     GRANT_TTL_SECONDS,
     SESSION_TTL_SECONDS,
@@ -72,6 +72,9 @@ _block_weld_client: httpx.AsyncClient | None = None
 _independent_tank_client: httpx.AsyncClient | None = None
 _heavy_block_lifting_client: httpx.AsyncClient | None = None
 _registered_app_client: httpx.AsyncClient | None = None
+# https 등록 앱: 믿는 인증서마다 클라이언트 하나(인증서 PEM 의 SHA-256 → 클라이언트).
+# 인증서를 바꾸면 옛 클라이언트는 서버 종료 때까지 남지만 앱 수만큼이라 작다.
+_registered_tls_clients: dict[str, httpx.AsyncClient] = {}
 
 
 def get_block_weld_client() -> httpx.AsyncClient:
@@ -136,9 +139,24 @@ async def close_heavy_block_lifting_client() -> None:
     _heavy_block_lifting_client = None
 
 
-def get_registered_app_client() -> httpx.AsyncClient:
-    """App Settings 에서 등록한 외부 앱이 함께 쓰는 클라이언트(대상 주소는 요청마다 다르다)."""
+def get_registered_app_client(tls_cert_pem: str | None = None) -> httpx.AsyncClient:
+    """App Settings 에서 등록한 외부 앱의 클라이언트(대상 주소는 요청마다 다르다).
+
+    http 앱은 하나를 함께 쓰고, https 앱은 등록 때 받은 인증서 하나만 믿는 클라이언트를 쓴다.
+    """
     global _registered_app_client
+    if tls_cert_pem:
+        key = external_app_tls.pem_key(tls_cert_pem)
+        client = _registered_tls_clients.get(key)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(
+                verify=external_app_tls.pinned_ssl_context(tls_cert_pem),
+                follow_redirects=False,
+                timeout=httpx.Timeout(UPSTREAM_READ_TIMEOUT_SECONDS, connect=5.0),
+                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+            )
+            _registered_tls_clients[key] = client
+        return client
     if _registered_app_client is None or _registered_app_client.is_closed:
         _registered_app_client = httpx.AsyncClient(
             follow_redirects=False,
@@ -153,6 +171,11 @@ async def close_registered_app_client() -> None:
     if _registered_app_client is not None and not _registered_app_client.is_closed:
         await _registered_app_client.aclose()
     _registered_app_client = None
+    clients = list(_registered_tls_clients.values())
+    _registered_tls_clients.clear()
+    for client in clients:
+        if not client.is_closed:
+            await client.aclose()
 
 
 @dataclass(frozen=True)
@@ -215,15 +238,20 @@ def registered_app_proxy_path(slug: str) -> str:
 
 def _registered_app_config(registration: dict) -> ExternalAppProxy:
     slug = registration["slug"]
+    scheme = registration.get("scheme") if registration.get("scheme") in external_app_tls.VALID_SCHEMES else "http"
+    # https 인데 인증서가 비어 있으면(손으로 DB 를 고친 경우 등) 시스템 인증서 목록으로 검증한다 —
+    # 자체 서명 앱은 연결이 거부되고, 아래 오류 문구가 [연결 확인] 후 저장을 안내한다.
+    tls_cert_pem = registration.get("tls_cert_pem") if scheme == "https" else None
     return ExternalAppProxy(
         # 접두사로 코드 앱 키와 겹치지 않게 한다(실행 권한·세션 저장소의 이름공간).
         key=f"registered:{slug}",
         display_name=registration["title"],
         app_key=registration["title"],
-        upstream=f"http://{registration['host']}:{registration['port']}/",
+        upstream=f"{scheme}://{registration['host']}:{registration['port']}/",
         proxy_path=registered_app_proxy_path(slug),
         cookie_name=f"{_GATEWAY_COOKIE_PREFIX}app_{slug.replace('-', '_')}",
-        get_client=get_registered_app_client,
+        # 모듈 이름으로 부른다(시험이 get_registered_app_client 를 바꿔 끼울 수 있게).
+        get_client=lambda: get_registered_app_client(tls_cert_pem),
     )
 
 
@@ -748,6 +776,31 @@ def _exchange_bootstrap(request: Request, config: ExternalAppProxy, grant_token:
     return response
 
 
+def _upstream_error_detail(config: ExternalAppProxy, exc: Exception) -> str:
+    """앱에 닿지 못한 이유. https 인증서 문제는 무엇을 하면 되는지까지 적는다."""
+    text = str(exc)
+    registered = config.key.startswith("registered:")
+    fix = " 관리자가 App Settings 의 [등록 정보]에서 [연결 확인] 후 저장하면 지금 인증서를 믿습니다." if registered else ""
+    if urlparse(config.upstream).scheme == "https":
+        if "certificate has expired" in text:
+            return (
+                f"{config.display_name} 의 https 인증서가 만료되었습니다. "
+                "앱 담당자가 새 인증서를 만들어 띄운 뒤"
+                + (" 관리자가 App Settings 의 [등록 정보]에서 [연결 확인] 후 저장해야 합니다." if registered else " WorkBench 쪽 인증서 파일도 바꿔야 합니다.")
+            )
+        if "CERTIFICATE_VERIFY_FAILED" in text:
+            return (
+                f"{config.display_name} 의 https 인증서가 WorkBench 가 믿는 인증서와 다릅니다"
+                f"(앱 인증서를 새로 만들었거나 다른 서버가 응답함).{fix}"
+            )
+        if "SSL" in text or "TLS" in text:
+            return (
+                f"{config.display_name} 와 https 연결을 맺지 못했습니다. 앱이 https 로 떠 있는지 확인하세요"
+                f"(http 로 떠 있으면 등록 정보의 프로토콜을 http 로).{fix} 원인: {exc!r}"
+            )
+    return f"{config.display_name} upstream server is unavailable: {exc!r}"
+
+
 async def _proxy_request(request: Request, config: ExternalAppProxy, path: str = ""):
     profile = await _require_browser_session(request, config)
     _assert_path_employee(path, profile["employee_id"])
@@ -799,10 +852,7 @@ async def _proxy_request(request: Request, config: ExternalAppProxy, path: str =
             ),
         ) from exc
     except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"{config.display_name} upstream server is unavailable: {exc!r}",
-        ) from exc
+        raise HTTPException(status_code=502, detail=_upstream_error_detail(config, exc)) from exc
 
     upstream_origin = config.upstream.rstrip("/")
     response_headers = _proxy_response_headers(upstream.headers, upstream_origin, proxy_base)
@@ -844,10 +894,7 @@ async def _proxy_health(config: ExternalAppProxy):
     try:
         upstream = await client.send(client.build_request("GET", target_url), stream=True)
     except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"{config.display_name} upstream server is unavailable: {exc}",
-        ) from exc
+        raise HTTPException(status_code=502, detail=_upstream_error_detail(config, exc)) from exc
 
     try:
         return JSONResponse(

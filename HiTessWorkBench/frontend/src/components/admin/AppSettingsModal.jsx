@@ -369,7 +369,7 @@ export default function AppSettingsModal({ isOpen, onClose, app, setting, onSave
               <p className="text-[11px] font-bold text-red-600">{endpointError}</p>
             ) : (
               <p className="text-[11px] text-slate-500">
-                사용자는 <span className="font-mono">{`http://${form.externalHost.trim()}:${form.externalPort}/<사번>`}</span>(으)로
+                사용자는 <span className="font-mono">{`${endpoint.scheme || 'http'}://${form.externalHost.trim()}:${form.externalPort}/<사번>`}</span>(으)로
                 연결됩니다. 저장하면 몇 초 안에 새로 여는 창부터 적용됩니다
                 (코드 기본값 <span className="font-mono">{endpoint.default_host}:{endpoint.default_port}</span>).
               </p>

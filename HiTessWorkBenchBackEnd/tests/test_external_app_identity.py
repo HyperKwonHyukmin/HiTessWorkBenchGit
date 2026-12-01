@@ -315,7 +315,7 @@ def test_every_external_app_gets_its_own_audience(monkeypatch, signer, config_na
         registration = {"slug": "sala", "title": "SALA", "host": "10.14.42.145", "port": 31810,
                         "proxy_path": proxy_path}
         monkeypatch.setattr(external_apps, "_load_registration", lambda slug: (registration, None) if slug == "sala" else (None, None))
-        monkeypatch.setattr(external_apps, "get_registered_app_client", lambda: client)
+        monkeypatch.setattr(external_apps, "get_registered_app_client", lambda *_args: client)
         monkeypatch.setattr(external_app_registry, "effective_block_reason", lambda _reg, _setting: None)
 
     app = FastAPI()

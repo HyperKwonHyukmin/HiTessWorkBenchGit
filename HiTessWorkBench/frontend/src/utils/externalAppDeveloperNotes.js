@@ -6,25 +6,41 @@
  */
 
 /**
- * @param {{host?: string, port?: string|number, slug?: string, server?: string}} app
+ * @param {{host?: string, port?: string|number, slug?: string, scheme?: 'http'|'https', server?: string}} app
  *   server = WorkBench 백엔드 주소(공개키 주소를 알려 주는 데 쓴다)
  * @returns {Array<{heading: string, items: string[]}>}
  */
-export function buildDeveloperNotes({ host, port, slug, server } = {}) {
-  const address = host && port ? `http://${String(host).trim()}:${port}` : 'http://<IP>:<Port>';
+export function buildDeveloperNotes({ host, port, slug, scheme, server } = {}) {
+  const protocol = scheme === 'https' ? 'https' : 'http';
+  const address = host && port ? `${protocol}://${String(host).trim()}:${port}` : `${protocol}://<IP>:<Port>`;
   const entry = slug ? `/external-apps/${slug}` : '/external-apps/<주소 이름>';
   const audience = slug || '<주소 이름>';
   const jwks = `${server ? String(server).trim().replace(/\/+$/, '') : 'http://<WorkBench 서버>'}/api/external-apps/jwks`;
-  return [
+  const sections = [
     {
       heading: '주소와 사용자',
       items: [
         `사용자는 ${address}/<사번> 으로 들어옵니다(예: /A123456).`,
         "로그인한 사람은 요청 헤더 'X-HiTESS-Assertion'(서명된 JWT)으로 확인하세요. 주소의 사번은 이 토큰의 employee_id 와 같은지만 봅니다.",
         `연결 상태 확인을 위해 WorkBench 가 ${address}/ 를 GET 으로 부릅니다(토큰 없음). 500 미만으로 응답하게 두세요(401 은 괜찮음).`,
-        '주소는 http 로 엽니다(https 아님).',
+        protocol === 'https'
+          ? '주소는 https 로 엽니다(WorkBench 등록이 https 로 되어 있음). http 로 바꾸려면 WorkBench 관리자에게 알려 주세요.'
+          : '주소는 http 로 엽니다(WorkBench 등록이 http 로 되어 있음). https 로 열려면 WorkBench 관리자에게 알려 주세요(등록 창에서 https 로 바꿈).',
       ],
     },
+    protocol === 'https'
+      ? {
+        heading: 'https 인증서',
+        items: [
+          '자체 서명 인증서여도 됩니다. WorkBench 는 등록할 때 앱이 내민 인증서 하나만 믿고, 주소 이름(IP)은 검사하지 않습니다.',
+          '인증서 만드는 예(Git Bash): openssl req -x509 -newkey rsa:2048 -nodes -days 825 -keyout key.pem -out cert.pem -subj "/CN=<앱 이름>"',
+          '서버 예: uvicorn main:app --host 0.0.0.0 --port <Port> --ssl-keyfile key.pem --ssl-certfile cert.pem (Node 는 https.createServer, .NET 은 Kestrel 인증서 설정)',
+          'WorkBench 관리자가 등록 창에서 [연결 확인]을 누를 때 앱 서버가 https 로 떠 있어야 합니다.',
+          '인증서를 새로 만들거나 만료되면 연결이 끊깁니다(502). 바꾸기 전에 WorkBench 관리자에게 알려 주세요(관리자가 [연결 확인] 후 저장하면 다시 연결).',
+          'TLS 1.2 이상으로 여세요. key.pem 은 공유하거나 저장소에 올리지 마세요.',
+        ],
+      }
+      : null,
     {
       heading: '로그인·보안',
       items: [
@@ -66,6 +82,7 @@ export function buildDeveloperNotes({ host, port, slug, server } = {}) {
       ],
     },
   ];
+  return sections.filter(Boolean);
 }
 
 /** 메신저·메일에 붙여 넣을 수 있는 글로 만든다. */
