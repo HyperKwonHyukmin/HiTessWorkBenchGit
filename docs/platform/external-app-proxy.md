@@ -40,6 +40,8 @@ App Settings 등록 창의 접속 주소 앞에 `http | https` 선택이 생겼�
 - 외부 개발자 안내(`utils/externalAppDeveloperNotes.js`, [안내 복사])가 고른 프로토콜에 맞춰 바뀐다(https 면 인증서 만드는 예 포함). 전달본 `RecordMD/2026-11-03-external-app-integration-handoff.md` 6절에도 한 줄.
 - 코드 앱 3개(Block Weld, Independent Tank, Heavy Block Lifting)는 그대로(코드 상수). App Settings 주소 표시가 각 앱의 실제 프로토콜을 보이게만 고침(`ExternalAppEndpointResponse.scheme`).
 - 시험: `tests/test_external_app_registry.py` 끝 9건(127.0.0.1 에 실제 자체 서명 https 서버를 띄워 등록 → TLS 프록시 → 인증서 교체 502 → 다시 저장). 70 MySQL 로 컬럼 보강과 등록·프록시·삭제 1회 확인(2026-12-01).
+- 커밋 `5520594`, WorkBench **1.7.31**(`a1f7610`, 2026-12-01 푸시, exe 빌드, 145 미반영).
+- ⚠ **145 백엔드를 exe 보다 먼저** 올린다 — 옛 백엔드는 `scheme` 칸을 모르고 무시해, 새 exe 에서 https 를 골라도 오류 없이 http 로 저장된다.
 - 반영 = 145 `git pull` + 백엔드 재시작(컬럼 자동 보강) + 프론트(exe) 재배포. 기존 등록 App(SubAssy, Lug Arrangement 등)은 http 로 그대로 동작하고, https 로 바꾸려면 App 담당자가 https 로 띄운 뒤 관리자가 등록 정보에서 https 선택 → [연결 확인] → 저장.
 
 ### Independent Tank HTTPS 전환 진행 (2026-11-25)
