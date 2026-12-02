@@ -8,7 +8,7 @@
 ## 1. 시스템 구성도
 
 ```
-[개발 PC: 10.133.122.70]
+[개발 PC: 10.133.125.80]
     ↓ git push
 [GitHub: HyperKwonHyukmin/HiTessWorkBenchGit]
     ↓ git pull (서버 GUI의 Update 버튼)

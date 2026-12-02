@@ -29,8 +29,8 @@ function Test-AdminWeb([string]$dir) {
     }
     if ($wrapped) { throw "DRM 에 감싸진 파일이 있습니다(커밋하면 145 에서 깨짐):`n$($wrapped -join "`n")" }
     # 공개 번들에 개발 PC 주소가 실리면 안 된다(vite.config.js 의 admin 모드가 지운다 — 남아 있으면 그 장치가 깨진 것).
-    $leak = Get-ChildItem (Join-Path $dir 'assets') -Filter *.js | Where-Object { (Get-Content $_.FullName -Raw).Contains('10.133.122.70') }
-    if ($leak) { throw "번들에 개발 PC 주소(10.133.122.70)가 있습니다: $($leak.Name -join ', ')" }
+    $leak = Get-ChildItem (Join-Path $dir 'assets') -Filter *.js | Where-Object { (Get-Content $_.FullName -Raw).Contains('10.133.125.80') }
+    if ($leak) { throw "번들에 개발 PC 주소(10.133.125.80)가 있습니다: $($leak.Name -join ', ')" }
 }
 
 # 작업 폴더의 커밋 안 된 화면 코드도 번들에 들어간다 — 다른 세션의 진행 중 변경이 145 에 나가지 않게 알린다.

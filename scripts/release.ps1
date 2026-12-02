@@ -150,7 +150,7 @@ if ($Dry) {
 Step "4/8" "Frontend build$(if ($SkipBuild) { ' (건너뜀)' })"
 $frontendDir = Join-Path $ROOT "HiTessWorkBench\frontend"
 $configPath  = Join-Path $frontendDir "src\config.js"
-$DEV_URL     = "http://10.133.122.70:9091"
+$DEV_URL     = "http://10.133.125.80:9091"
 # 145 줄은 HTTPS(2026-11-05 인증서 고정) 또는 옛 평문 — 둘 다 받는다. 옛 평문이면 앱이 시작 때 HTTPS 로 바꾼다(secureServerBootstrap).
 $SRV_URLS    = @("https://10.14.42.145:9443", "http://10.14.42.145:9091")
 $SRV_URL     = $SRV_URLS[0]

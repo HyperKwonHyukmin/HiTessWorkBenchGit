@@ -48,7 +48,7 @@ HiTessMBLauncher.exe --server=<http://host:9091> --employee <사번> --job <job_
 - ⚠ **`--server` 는 `=` 로 붙여서 넘긴다.** Electron 은 `http://…` 모양의 인자 **뒤에** 다른 인자가 있으면 JS 를 실행하지 않고
   바로 종료한다(Windows 프로토콜 처리기 주입 방지, 종료 코드 -1·로그 없음 — 2026-10-30 실측). `--server 10.14.42.145:9091`(스킴 생략) 이나
   `--server http://…` 를 맨 뒤에 두는 것도 된다. **HiTessMB.exe 를 만들 때 이 형식으로 호출할 것.**
-- 서버 주소의 기본값은 코드에 없다(배포본에 `10.133.122.70` 이 있으면 build.ps1 이 실패).
+- 서버 주소의 기본값은 코드에 없다(배포본에 `10.133.125.80` 이 있으면 build.ps1 이 실패).
 - 사번 `^[A-Z]\d{5,7}$`, 호선 영문·숫자·`-`·`_` 20자.
 - 이미 실행 중이면 새 인자를 기존 실행기로 넘기고 바로 끝난다(`requestSingleInstanceLock` + `second-instance`).
   `second-instance` 의 commandLine 은 Chromium 이 순서를 바꾸므로 원래 argv 를 `additionalData` 로 넘긴다.

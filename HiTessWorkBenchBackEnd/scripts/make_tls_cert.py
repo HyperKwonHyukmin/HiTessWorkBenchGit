@@ -1,7 +1,7 @@
 """HTTPS 용 자체 인증서 만들기 — **145 서버에서 직접 실행한다** (개인 키가 서버 밖으로 나가지 않게).
 
     python scripts/make_tls_cert.py                       # 145 기본값(IP 10.14.42.145 + 호스트 이름)으로 만든다
-    python scripts/make_tls_cert.py --ip 10.133.122.70 --dns HHIPN307900.HDShipGroup.HHI.co.kr   # 개발 PC 시험용
+    python scripts/make_tls_cert.py --ip 10.133.125.80 --dns HHIPN307900.HDShipGroup.HHI.co.kr   # 개발 PC 시험용
     python scripts/make_tls_cert.py --pins                # 이미 만든 키의 고정값(지문)만 다시 보기
     python scripts/make_tls_cert.py --renew-cert          # 만료·주소 추가 — 키는 그대로, 인증서만 새로(고정값 그대로)
 
