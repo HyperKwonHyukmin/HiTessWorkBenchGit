@@ -175,7 +175,9 @@ const DoublePipeProjectDetails = ({ project, filesMissing, onDownload }) => {
           </div>
         ) : (
           <div className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
-            직접 업로드 또는 이전 버전에서 생성된 이력으로, 별도 Inner Support 설정값은 없습니다.
+            {detail.isPipeIso
+              ? '업로드한 외관 배관 CSV 로 바로 만든 ISO 도면이라 별도 설정값은 없습니다.'
+              : '직접 업로드 또는 이전 버전에서 생성된 이력으로, 별도 Inner Support 설정값은 없습니다.'}
           </div>
         )}
 
@@ -240,7 +242,19 @@ const DoublePipeProjectDetails = ({ project, filesMissing, onDownload }) => {
           </div>
         )}
 
-        {!filesMissing && !detail.isInnerSupportOnly && detail.reportReady && detail.reportPath && (
+        {!filesMissing && detail.isPipeIso && detail.isoPdf && (
+          <div className="border-t border-slate-200 p-4">
+            <FileDownloadRow
+              label="ISO 도면 PDF (For Maker)"
+              path={detail.isoPdf}
+              icon={FileOutput}
+              onClick={() => onDownload(detail.isoPdf)}
+              isResult
+            />
+          </div>
+        )}
+
+        {!filesMissing && !detail.isInnerSupportOnly && !detail.isPipeIso && detail.reportReady && detail.reportPath && (
           <div className="border-t border-slate-200 p-4">
             <FileDownloadRow
               label="Report for PSA.xlsx"
@@ -265,7 +279,7 @@ const DoublePipeProjectDetails = ({ project, filesMissing, onDownload }) => {
           ) : (
             <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
               {project.status === 'Running'
-                ? `${detail.isInnerSupportOnly ? '변환' : '해석'}이 완료되면 전체 로그가 이곳에 저장됩니다.`
+                ? `${detail.isInnerSupportOnly ? '변환' : detail.isPipeIso ? '도면 생성' : '해석'}이 완료되면 전체 로그가 이곳에 저장됩니다.`
                 : '저장된 실행 로그가 없습니다.'}
             </p>
           )}

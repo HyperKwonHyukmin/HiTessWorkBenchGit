@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import {
-  Activity, ArrowRight, Ban, Box, Check, CheckCircle2, ChevronRight, Clock, Download, Filter, Info, Loader2, Lock, ListChecks,
+  Activity, ArrowRight, Ban, Box, Check, CheckCircle2, ChevronRight, Clock, Download, FileText, Filter, Info, Loader2, Lock, ListChecks,
   Pipette, Play, RotateCcw, Ruler, Send, ShieldAlert, Sliders, Sparkles, Table2, Terminal, Upload, X, Zap,
 } from 'lucide-react';
 import FileBasedPageBanner from '../../components/analysis/FileBasedPageBanner';
@@ -827,6 +827,7 @@ export default function DoublePipeFuelLineAssessment() {
   const [lcMode, setLcMode] = useState('all');
   const [selectedLcs, setSelectedLcs] = useState(() => new Set([MANDATORY_LC]));
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [isoLoading, setIsoLoading] = useState(false);
   const [, setElapsedTick] = useState(0);                   // 1초 틱(오버레이/락 타이머 리렌더)
   const psaPollRef = useRef(null);
   const lockPollRef = useRef(null);
@@ -1068,6 +1069,7 @@ export default function DoublePipeFuelLineAssessment() {
     setLcMode('all');
     setSelectedLcs(new Set([MANDATORY_LC]));
     setPdfLoading(false);
+    setIsoLoading(false);
     setPsaReportPath(null);
     setLogs(createInitialLogs());
   };
@@ -1169,6 +1171,49 @@ export default function DoublePipeFuelLineAssessment() {
       showToast('제작도면 PDF 생성에 실패했습니다.', 'error');
     } finally {
       if (resetGenerationRef.current === resetGeneration) setPdfLoading(false);
+    }
+  };
+
+  // 제작사용 ISO 도면 PDF(PipeISO.exe) — 업로드한 외관 CSV 를 그대로 넘긴다(사용자 결정 2026-12-02).
+  // Design Inner Support 실행과 무관하게 CSV 만 있으면 된다. 1건 5~10초.
+  const handleGeneratePipeIso = async () => {
+    if (!csvFile || isoLoading) return;
+    const resetGeneration = resetGenerationRef.current;
+    setIsoLoading(true);
+    addLog(`PIPING ISOMETRIC DRAWING 생성 중… (입력: ${csvFile.name}, 약 5~10초)`, 'info');
+    try {
+      const formData = new FormData();
+      formData.append('csv_file', csvFile);
+      formData.append('employee_id', employeeId || 'unknown');
+      const res = await axios.post(`${API_BASE_URL}/api/doublepipe/pipe-iso`, formData, { responseType: 'blob' });
+      if (resetGenerationRef.current !== resetGeneration) return;
+      const disposition = res.headers?.['content-disposition'] || '';
+      const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      const fallback = `${(csvFile.name || 'pipe').replace(/\.csv$/i, '')}_ISO.pdf`;
+      const fileName = match ? decodeURIComponent(match[1]) : fallback;
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      addLog(`ISO 도면 PDF(${fileName})를 다운로드했습니다.`, 'success');
+    } catch (e) {
+      if (resetGenerationRef.current !== resetGeneration) return;
+      // blob 응답이라 서버 오류 문구(detail)는 본문을 다시 읽어 꺼낸다.
+      let message = 'ISO 도면 생성에 실패했습니다.';
+      try {
+        const body = e.response?.data;
+        const text = body instanceof Blob ? await body.text() : '';
+        const detail = text ? JSON.parse(text).detail : null;
+        if (typeof detail === 'string' && detail) message = detail;
+      } catch { /* 본문이 JSON 이 아니면 기본 문구 */ }
+      addLog(message, 'error');
+      showToast(message, 'error');
+    } finally {
+      if (resetGenerationRef.current === resetGeneration) setIsoLoading(false);
     }
   };
 
@@ -2033,6 +2078,11 @@ export default function DoublePipeFuelLineAssessment() {
         <Button variant="secondary" size="sm" fullWidth onClick={handleReset}>
           <RotateCcw size={14} />
           입력값 초기화
+        </Button>
+
+        <Button variant="secondary" fullWidth isLoading={isoLoading} disabled={!csvFile || isoLoading} onClick={handleGeneratePipeIso}>
+          <FileText size={15} />
+          PIPING ISOMETRIC DRAWING (FOR MAKER)
         </Button>
 
         <Button variant="primary" fullWidth isLoading={isRunning} disabled={!csvFile} onClick={handleRunInnerSupport}>

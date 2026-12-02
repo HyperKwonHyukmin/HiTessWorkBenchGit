@@ -4,6 +4,7 @@ import os
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from ..services.doublepipe_modeshape_service import (
     start_viewer as start_modeshape_viewer,
 )
 from ..services.doublepipe_inp_model import load_job_inp_model
+from ..services.doublepipe_iso_service import generate_pipe_iso_pdf
 from ..services.doublepipe_service import generate_inner_pipe_pdf, run_inner_pipe_preview
 from ..services.doublepipe_psa_service import (
     get_active_status,
@@ -143,6 +145,30 @@ async def inner_pipe_preview(
         csv_file.filename or "input.csv",
         authenticated_employee_id(employee_id, current_user),
     )
+
+
+@router.post("/pipe-iso")
+async def pipe_iso(
+    csv_file: UploadFile = File(...),
+    employee_id: str = Form("unknown"),
+    current_user: str = Depends(require_auth),
+):
+    """업로드한 외관 배관 CSV 로 제작사용 ISO 도면 PDF(PipeISO.exe)를 만들어 바로 돌려줍니다.
+
+    5~10초 걸리는 외부 실행이라 이벤트 루프를 막지 않게 스레드에서 돌린다.
+    """
+    csv_bytes = await _read_csv_upload(csv_file)
+    pdf_bytes, pdf_name = await run_in_threadpool(
+        generate_pipe_iso_pdf,
+        csv_bytes,
+        csv_file.filename or "pipe_input.csv",
+        authenticated_employee_id(employee_id, current_user),
+    )
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(pdf_name)}",
+        "Access-Control-Expose-Headers": "Content-Disposition",
+    }
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
 
 class InnerPipePdfRequest(BaseModel):

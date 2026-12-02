@@ -57,3 +57,12 @@
   `FileResponse` 가 Content-Length 를 stat 크기로 약속해 실제 바이트와 어긋난 것으로 보고 `/api/download` 를 **길이 없는 chunked 전송**으로 바꿨다
   (잠긴 파일 409 · 폴더 404 · 기록은 열린 뒤). **145 반영(⟳ Update) 후 실제로 풀리는지 확인 안 함.**
   exe 모드 때도 보고서가 감싸졌는지(= 소스 모드 전환 탓인지)는 미확정 — 오늘 이전 145 이중관 작업 폴더의 xlsx 머리가 `PK` 면 소스 모드(python.exe 저장) 탓이다.
+
+### PIPING ISOMETRIC DRAWING (FOR MAKER) — PipeISO.exe (2026-12-02)
+
+- 1단계(Design Inner Support) 화면, 실행 버튼 바로 위. **업로드한 외관 CSV** 를 그대로 넘긴다(사용자 결정, Inner Support 실행 전에도 누를 수 있음).
+- 경로: 프론트 `handleGeneratePipeIso` → `POST /api/doublepipe/pipe-iso` → `services/doublepipe_iso_service.py` → `InHouseProgram/DoublePipe/PipeISO/PipeISO.exe "<CSV>" "<userConnection 작업 폴더>"`. 작업 폴더 이름 `<시각>_<사번>_DoublePipeISO`, 실행 기록 `pipe_iso.log`. 성공과 실패 모두 My Projects 에 `DoublePipeFuelLine`, `workflow_step: pipe_iso` 로 기록하고 PDF 경로는 `result_info.iso_pdf`(상세 화면에서 내려받기, `utils/doublePipeProject.js` `isPipeIso`).
+- 호출 규약 원문: `InHouseProgram/DoublePipe/PipeISO/PipeISO_개발자_연동_가이드.md`(1.1.0). 두 번째 인자는 가이드의 `C:\KYH\PIPE_ISO` 대신 작업 폴더를 넘긴다(사용자 결정) — 결과를 옮길 필요가 없다.
+- ⚠ **stdin 을 파이프로 주고 줄바꿈을 넣어야 한다**(`input=b"\n"`). `CREATE_NO_WINDOW` 로 띄우면 1.1.0 은 끝에 '종료하려면 아무 키나 누르세요' 에서 멈춘다. stdin 을 물려받거나 `DEVNULL` 이어도 멈춘다(2026-12-02 실측, 가이드의 Python 예제 그대로면 120초 시간 초과). 가이드는 '입력 대기 없음' 이라고 적고 있어 개발자에게 알릴 일.
+- 종료 코드 2 → 422(엔진의 마지막 `[오류]` 줄을 그대로 보여 줌), 1 → 500, 시간 초과(120초, `DOUBLEPIPE_PIPEISO_TIMEOUT`) → 504, exe 없음 → 503, 실행 자체 실패 → 500. PDF 는 `RESULT:` 줄 경로만 쓰고, 그 경로가 작업 폴더 밖이면 거절한다.
+- 배포: `PipeISO\` 폴더 **통째**(exe + `_internal`)를 145 의 같은 경로에 수동 복사(InHouseProgram 은 git 밖), 백엔드는 `git pull` + 재시작(라우터 추가). 145 에서 DRM 이 C: 의 PDF 를 막는지는 가이드 7절대로 확인해야 한다(70 에서는 `%PDF` 로 정상, 145 미확인).

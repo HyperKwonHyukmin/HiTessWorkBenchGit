@@ -85,3 +85,25 @@ test('normalizes a Tab 1-only Inner Support project without calling it an Abaqus
   assert.equal(detail.rowCount, 42);
   assert.equal(detail.logSectionLabel, '변환 로그');
 });
+
+test('normalizes a PipeISO drawing project as its own Tab 1 step with the PDF', () => {
+  const detail = normalizeDoublePipeProject({
+    program_name: 'DoublePipeFuelLine',
+    status: 'Success',
+    input_info: { workflow_step: 'pipe_iso', input_mode: 'pipe_iso', input_csv: 'C:\\jobs\\outer.csv' },
+    result_info: {
+      workflow_step: 'pipe_iso',
+      iso_pdf: 'C:\\jobs\\outer_ISO_20261202_150003_9f7ded.pdf',
+      returncode: 0,
+      logs: ['RESULT: C:\\jobs\\outer_ISO_20261202_150003_9f7ded.pdf'],
+    },
+  });
+
+  assert.equal(detail.isPipeIso, true);
+  assert.equal(detail.isInnerSupportOnly, false);
+  assert.equal(detail.workflowStepLabel, 'Tab 1 · Piping Isometric Drawing');
+  assert.equal(detail.resultSectionLabel, 'ISO 도면 결과');
+  assert.equal(detail.loadCaseLabel, '해당 없음 (ISO 도면)');
+  assert.equal(detail.isoPdf, 'C:\\jobs\\outer_ISO_20261202_150003_9f7ded.pdf');
+  assert.equal(detail.logSectionLabel, '실행 로그');
+});
