@@ -1,0 +1,96 @@
+{
+ "schema": "lugparams/0.1",
+ "code": "TD-30",
+ "pdfPage": 29,
+ "source": "hand",
+ "form": "td_type_lug",
+ "values": {
+  "base_length": 470,
+  "height": 270,
+  "pin_offset": 60,
+  "head_R": 110,
+  "neck_R": 25,
+  "hole_d": 61,
+  "left_height": 40,
+  "slope_angle": 46.2,
+  "corner_R": 150,
+  "left_hole_d": 61,
+  "left_hole_dist": 245,
+  "left_hole_height": 120,
+  "doubler_R": 95,
+  "doubler_len": 155,
+  "doubler_t": 14,
+  "bracket_gap": 50,
+  "bracket_width": 240,
+  "bracket_height": 230,
+  "bracket_top": 25,
+  "bracket_end": 25,
+  "scallop_R": 60,
+  "scallop_height": 25,
+  "main_t": 32,
+  "bracket_t": 25,
+  "material": "SWS400B",
+  "swl_t": 30,
+  "load_hole": 1
+ },
+ "review": [
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "source: 치수는 도면을 보고 사람이 적은 값 — 자중 대조 52.3 kg (도면 52 kg, +0.6%)"
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "geometry: 치수가 없는 경사 변 각도(46.2°)와 목 오목 R25 는 PDF 벡터로 잼. 머리 위가 본판 위와 같아 핀 높이 = 높이 − 머리 R"
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "bracket: 측면도대로 브래킷 2장은 본판이 아니라 덧판 바깥 면에 붙고, 안쪽 아래는 스캘럽으로 따냄(덧판 아래로는 본판에 닿지 않음) — TD-30 측면도는 한쪽만 그렸지만 재료표 수량 2와 자중으로 양쪽에 둠"
+  },
+  {
+   "path": "/load_cases",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "load_angles: 도면 '사용 용도' 는 머리 구멍 LOADING 약 180°, 왼쪽 구멍 약 90°. 머리 구멍(하중 구멍 1)은 위 0, 머리 쪽 90, 아래 180, 옆 15°, 왼쪽 구멍(하중 구멍 2)은 위 0, 왼쪽 45, 90, 옆 15° 로 검토합니다. 두 구멍을 따로 한 번씩 해석하세요(다른 구멍은 빈 구멍). 안전하중은 두 구멍 모두 같은 값으로 봄 — 확인 필요"
+  },
+  {
+   "path": "/load_cases",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "daf: 도면에 DAF 없음 — 1 임시 (안전하중에 이미 들어 있는지 확인)"
+  },
+  {
+   "path": "/boundary",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "boundary: 본판, 브래킷 바닥(v = 0) 절점 고정 — 받침(갑판) 강성 무시, 미정 결정 D6"
+  },
+  {
+   "path": "/welds",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "welds: 용접(바닥 개선 용접, 브래킷, 덧판 둘레)은 모델에 넣지 않음. 바닥 용접 수계산 검토 없음, 사람 확인"
+  },
+  {
+   "path": "/pin/pin_d",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "pin_d: 도면에 핀(샤클 핀) 지름 없음 — 구멍 − 1 임시"
+  }
+ ],
+ "mass_kg": 52.294,
+ "drawing_mass_kg": 52
+}

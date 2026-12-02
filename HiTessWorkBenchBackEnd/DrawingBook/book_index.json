@@ -471,7 +471,8 @@
    "swl_t": 30.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/TD-30.json"
   },
   {
    "code": "TD-40",
@@ -488,7 +489,8 @@
    "swl_t": 40.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/TD-40.json"
   },
   {
    "code": "TD-50",
@@ -505,7 +507,8 @@
    "swl_t": 50.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/TD-50.json"
   },
   {
    "code": "L-16",
@@ -846,7 +849,8 @@
    "swl_t": 25.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-25-25R.json"
   },
   {
    "code": "D-35-55R, -35R, -25R",
@@ -865,7 +869,8 @@
    "swl_t": 35.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-35-55R.json"
   },
   {
    "code": "D-50-55R, -35R, -25R",
@@ -884,7 +889,8 @@
    "swl_t": 50.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-50-55R.json"
   },
   {
    "code": "D-75-55R, -35R, -25R",
@@ -903,7 +909,8 @@
    "swl_t": 75.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-75-55R.json"
   },
   {
    "code": "RB1 ~ RB6",

@@ -232,7 +232,8 @@ def test_hand_params_items_build_and_match_drawing_mass():
     items = [i for i in drawing_book.load_index()["items"] if i.get("params") and not i.get("convertible")]
     codes = sorted(i["aliases"][0] for i in items)
     assert {"T-5", "T-10", "T-15", "T-20", "T-30", "T-40", "T-50", "A-15", "A-20", "A-30", "A-40", "A-50",
-            "B-5", "B-10", "B-15", "B-20", "B-25", "D-2", "D-5", "D-8", "D-16"} <= set(codes)
+            "B-5", "B-10", "B-15", "B-20", "B-25", "D-2", "D-5", "D-8", "D-16",
+            "D-25-25R", "D-35-55R", "D-50-55R", "D-75-55R", "TD-30", "TD-40", "TD-50"} <= set(codes)
     for code in codes:
         pf = lug_params.load_params(code)
         assert pf["source"] == "hand", code
@@ -241,6 +242,33 @@ def test_hand_params_items_build_and_match_drawing_mass():
         assert rel <= 0.03 or pf.get("drawing_mass_note"), code  # 허용치를 넓히면 이유도 적는다
         assert info["mass_kg"] == pytest.approx(pf["drawing_mass_kg"], rel=rel), code
         assert info["marks"], code
+
+
+def test_curved_d_lugs_reuse_base_dimensions():
+    """곡가공 러그 D-R 은 '곡가공 외 치수 동일' 이라 기본 D형 치수를 그대로 쓰고 평판 바닥으로 근사한다(사용자 결정 2026-12-02).
+    기본 D형 치수 파일을 고치면 D-R 도 같이 고치게 값이 같은지 본다."""
+    for code, base in (("D-25-25R", "D-25"), ("D-35-55R", "D-35"), ("D-50-55R", "D-50"), ("D-75-55R", "D-75")):
+        pf, bf = lug_params.load_params(code), lug_params.load_params(base)
+        assert pf and bf, code
+        assert pf["form"] == bf["form"] == "d_type_lug", code
+        assert pf["values"] == bf["values"], code
+        assert any("평판 바닥으로 근사" in (r.get("note") or "") for r in pf["review"]), code
+
+
+def test_td_type_load_hole_switch():
+    """TD형은 구멍이 둘(머리, 왼쪽). 엔진은 핀 하나라 '하중 거는 구멍' 칸으로 고르고 다른 구멍은 빈 구멍으로 남는다(2026-12-02)."""
+    pf = lug_params.load_params("TD-40")
+    assert pf
+    head, _ = lug_params.build(pf["form"], pf["values"], "TD-40")
+    left, _ = lug_params.build(pf["form"], dict(pf["values"], load_hole=2), "TD-40")
+    assert head["pin"]["center"] == [580.0, 0, 175.0] and "dbl_pos" in head["pin"]["plates"]
+    assert left["pin"]["center"] == [334.0, 0, 135.0] and left["pin"]["plates"] == ["main"]
+    main_l = next(p for p in left["plates"] if p["id"] == "main")
+    assert main_l["holes"][0]["circle"] == [580.0, 175.0]  # 머리 구멍은 빈 구멍
+    assert [c["alpha_deg"] for c in left["load_cases"]] == [0, -45, -90, 0]
+    for bad in (3, 1.5):
+        with pytest.raises(ValueError):
+            lug_params.build(pf["form"], dict(pf["values"], load_hole=bad), "TD-40")
 
 
 def test_t_type_downward_case_allowed(db_session, tmp_path, monkeypatch):

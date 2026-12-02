@@ -52,6 +52,7 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
   const seq = useRef(0);
   const newCaseNo = useRef(0);
   const initialRef = useRef(initial);
+  const designRef = useRef(null);                 // 기본 케이스 비교용 — 지금 형상(치수를 고치면 바뀐다)
   const pdfPage = item?.pdfPage ?? null;
 
   useEffect(() => {
@@ -65,6 +66,7 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
         const saved = initialRef.current?.pdfPage === pdfPage ? initialRef.current : null;
         setBase(r.data);
         setValues(saved?.values || asText(r.data.values));
+        designRef.current = r.data.design;
         setDesign(r.data.design);
         setMass(r.data.mass_kg);
         setMarks(r.data.marks || {});
@@ -102,6 +104,15 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
       buildLugGeometry(base.form, parsed, base.code)
         .then((r) => {
           if (my !== seq.current) return;
+          // TD형(2026-12-02)처럼 치수(하중 거는 구멍)에 따라 형식 기본 케이스가 바뀌면 케이스 표도 새 기본값으로 바꾼다.
+          // 앞 케이스는 다른 구멍의 하중 방향이라 그대로 두면 미리보기 화살표와 서버로 가는 각도가 틀린다(고친 값도 버린다).
+          const prevDefault = JSON.stringify(caseRows(designRef.current));
+          const nextDefault = caseRows(r.data.design);
+          if (JSON.stringify(nextDefault) !== prevDefault) {
+            // 지금 케이스가 이미 새 기본 케이스를 모두 담고 있으면(저장된 작업을 되살린 경우) 그대로 둔다
+            setCases((cur) => (nextDefault.every((d) => cur.some((c) => c.id === d.id)) ? cur : nextDefault));
+          }
+          designRef.current = r.data.design;
           setDesign(r.data.design);
           setMass(r.data.mass_kg);
           setMarks(r.data.marks || {});
@@ -122,7 +133,7 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
     pin_d: values.pin_d || String(loadSummary.pin_d ?? ''),
     cases,
   }), [values, cases, loadSummary.pin_d]);
-  const holeD = Number(parsed.hole_d);
+  const holeD = Number(design?.pin?.hole_d ?? parsed.hole_d); // 하중 거는 구멍(TD형은 두 구멍 중 하나)
   const loadErrors = useMemo(() => {
     const e = validateLugshellForm(loadForm, holeD);
     for (const c of cases) {
@@ -140,7 +151,7 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
   const fixedCount = useMemo(() => new Set((design?.boundary || []).map((b) => b.plate)).size, [design]);
   // B형 러그(2026-12-02): 벽 쪽 세로 변도 고정(where = region_u) — 경계 안내 문구를 바꾼다
   const wallFixed = useMemo(() => (design?.boundary || []).some((b) => b.where === 'region_u'), [design]);
-  const casesChanged = JSON.stringify(cases) !== JSON.stringify(caseRows(base?.design));
+  const casesChanged = JSON.stringify(cases) !== JSON.stringify(caseRows(design || base?.design));
   const g = Number(loadSummary.g) || 9.81;
   const pKN = Number(values.swl_t) * g * Number(values.daf || 1);   // 크기를 비워 둔 케이스가 쓰는 값
   const pKNText = Number.isFinite(pKN) && pKN > 0 ? pKN.toLocaleString(undefined, { maximumFractionDigits: 1 }) : '';
