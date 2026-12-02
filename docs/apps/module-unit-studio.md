@@ -56,7 +56,9 @@ viewer id=`module-unit-studio`, 연결 메뉴 = "Group & Module Unit 권상 구�
   ⚠ 뷰포트 모델(`applyViewEdits`)의 `pointMasses` 에는 넣지 않았다 — 파생 모델로 질량을 내는 곳이 있으면 두 번 더해진다. `three/MassMarkers.js` 는 MB 와 `same` 이라 MB 에도 복사(인자 기본값, MB 동작 불변).
   확인: MU 시험 1023 · 헤드리스로 추가→3D 클릭 선택→값 수정→정보 패널·말풍선·질량 요약. WorkBench 앱 안 화면은 눈으로 확인 안 함. 145 공개(`/studio-release`)·커밋은 사용자 몫. 짝 싱크 대장 16·17번 보류.
 
-#### Settings 탭과 3D 마우스 조작 설정 (MU 0.0.228, 2026-11-27 70 로컬 배포, 145 공개 전, 소스 미커밋)
+#### Settings 탭과 3D 마우스 조작 설정 (MU 0.0.228, 2026-11-27 70 로컬 배포, 2026-12-02 145 릴리스 표, 소스 미커밋)
+
+상태(2026-12-02): `/wb-release` 1.8.0(`ddd541c`)에서 UNC 업로드(SHA-256 일치) 후 145 릴리스 표 0.0.227 → 0.0.228. 145 ⟳ Update 뒤 공개. Update History(`changelog.json`) 항목은 아직 안 적음. 같은 날 70 백엔드 전체 시험에서 `test_unit_lifting_report_route.py::test_pdf_end_to_end_with_real_excel` 만 실패(실제 Excel 로 만든 PDF 첫 쪽 폭 614pt, A4 595 기대). 원인 미확인, 이 단락 변경과는 무관.
 
 MB 0.1.19 를 짝 싱크(대장 54)로 옮겼다. 사용자 요청: 원하는 사람이 자기 손에 맞게 3D 마우스 조작을 바꿔 쓰기.
 - 상단 오른쪽 도움말 옆 [Settings] 탭(실적 보기 창에서도 열림). 회전, 화면 이동, 드래그 확대/축소, 범위 선택을 버튼마다 고르고 휠 방향을 바꾼다. 규칙 `data/mouseControls.js` 는 MB 와 같은 내용(`same`).
