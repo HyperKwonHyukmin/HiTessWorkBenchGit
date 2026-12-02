@@ -70,6 +70,21 @@ test('boundaryLines: 고정 판마다 바닥 선 하나 (전역 좌표)', () => 
   assert.deepEqual(lines[1].line, [[50, 10, 0], [50, 60, 0]]);
 });
 
+test('boundaryLines: B형 러그는 바닥 선과 벽 쪽 세로 선 둘 (region_u)', () => {
+  const design = {
+    plates: [{ id: 'main', role: 'main', t: 16, plane: { origin: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1] },
+      outline: { start: [50, 0], segments: [{ line: [140, 0] }, { line: [140, 140] }, { line: [0, 140] }, { line: [0, 50] }, { line: [50, 50] }, { line: [50, 0] }] } }],
+    pin: { center: [70, 0, 70], axis: [0, 1, 0], hole_d: 46, pin_d: 45, plates: ['main'] },
+    boundary: [{ kind: 'fixed', plate: 'main', where: 'region', v_max: 0 }, { kind: 'fixed', plate: 'main', where: 'region_u', u_max: 0 }],
+  };
+  const lines = boundaryLines(design);
+  assert.equal(lines.length, 2);
+  assert.deepEqual(lines[0].line, [[50, 0, 0], [140, 0, 0]]);   // 바닥: 따낸 자리 오른쪽부터
+  assert.deepEqual(lines[1].line, [[0, 0, 50], [0, 0, 140]]);   // 벽: 따낸 자리 위부터 꼭대기까지
+  assert.deepEqual(lines[0].out.map((x) => x + 0), [0, 0, -1]);  // 바닥 빗금은 아래로
+  assert.deepEqual(lines[1].out.map((x) => x + 0), [-1, 0, 0]);  // 벽 빗금은 벽 쪽(−x)으로
+});
+
 test('designLoadSummary: 결과 화면 하중 고치기와 같은 검사와 화살표 규칙에 넣을 수 있다', () => {
   const s = designLoadSummary(D_BOX);
   const form = initialLugshellForm(s);

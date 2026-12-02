@@ -136,8 +136,10 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
   }, [loadForm, holeD, cases, meshSize]);
   const arrows = useMemo(() => lugshellLoadArrows(loadSummary, loadForm)
     .map((a) => ({ ...a, color: LOAD_COLORS[a.index % LOAD_COLORS.length] })), [loadSummary, loadForm]);
-  const fixedLines = useMemo(() => (design ? boundaryLines(design).map((b) => b.line) : null), [design]);
+  const fixedLines = useMemo(() => (design ? boundaryLines(design).map((b) => [...b.line, b.out]) : null), [design]);
   const fixedCount = useMemo(() => new Set((design?.boundary || []).map((b) => b.plate)).size, [design]);
+  // B형 러그(2026-12-02): 벽 쪽 세로 변도 고정(where = region_u) — 경계 안내 문구를 바꾼다
+  const wallFixed = useMemo(() => (design?.boundary || []).some((b) => b.where === 'region_u'), [design]);
   const casesChanged = JSON.stringify(cases) !== JSON.stringify(caseRows(base?.design));
   const g = Number(loadSummary.g) || 9.81;
   const pKN = Number(values.swl_t) * g * Number(values.daf || 1);   // 크기를 비워 둔 케이스가 쓰는 값
@@ -159,7 +161,7 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
     focusField, setFocusField, hoverField, setHoverField, shownField: hoverField ?? focusField,
     cases, setCases, focusCase, setFocusCase, hoverCase, setHoverCase, shownCase: hoverCase ?? focusCase,
     meshSize, setMeshSize, resetValues,
-    loadSummary, loadErrors, loadsOk: Object.keys(loadErrors).length === 0, arrows, fixedLines, fixedCount,
+    loadSummary, loadErrors, loadsOk: Object.keys(loadErrors).length === 0, arrows, fixedLines, fixedCount, wallFixed,
     casesChanged, pKNText, payload, signature, newCaseNo,
     ready: Boolean(base) && !busy && !shapeError,
   };
@@ -236,7 +238,7 @@ export function LugShapeFields({ work }) {
 export function LugLoadsForm({ work }) {
   const {
     base, cases, setCases, loadErrors, shownCase, setFocusCase, setHoverCase, casesChanged, pKNText,
-    fixedCount, meshSize, setMeshSize, newCaseNo,
+    fixedCount, wallFixed, meshSize, setMeshSize, newCaseNo,
   } = work;
   if (!base) return null;
   const [aLo, aHi] = LUGSHELL_EDIT_LIMITS.alpha_deg;
@@ -322,7 +324,9 @@ export function LugLoadsForm({ work }) {
       </section>
       <section>
         <h3 className="font-semibold text-slate-800 mb-1">경계</h3>
-        <p className="text-slate-600">바닥(높이 0)에 닿는 판 {fixedCount}장 고정</p>
+        <p className="text-slate-600">
+          {wallFixed ? `바닥(높이 0)과 벽 쪽 세로 변에 닿는 판 ${fixedCount}장 고정` : `바닥(높이 0)에 닿는 판 ${fixedCount}장 고정`}
+        </p>
       </section>
       <section>
         <h3 className="font-semibold text-slate-800 mb-1">메시</h3>
@@ -345,7 +349,7 @@ export function LugLoadsForm({ work }) {
 
 /** 가운데 3D — 형상(메시 아님). showLoads 면 하중 화살표와 바닥 고정을 함께 그린다. */
 export function LugWorkView({ work, showLoads }) {
-  const { item, base, error, design, marks, shownField, shownCase, arrows, fixedLines, loadSummary, busy, shapeError } = work;
+  const { item, base, error, design, marks, shownField, shownCase, arrows, fixedLines, wallFixed, loadSummary, busy, shapeError } = work;
   const loads3d = useMemo(() => (showLoads ? { center: loadSummary.pin_center, arrows, focusId: shownCase } : null),
     [showLoads, loadSummary.pin_center, arrows, shownCase]);
   if (error) {
@@ -375,7 +379,7 @@ export function LugWorkView({ work, showLoads }) {
               {a.tag} · {a.kN}
             </li>
           ))}
-          <li><span className="inline-block w-3 h-0.5 bg-red-600 align-middle mr-1.5" />고정 (바닥)</li>
+          <li><span className="inline-block w-3 h-0.5 bg-red-600 align-middle mr-1.5" />{wallFixed ? '고정 (바닥, 벽)' : '고정 (바닥)'}</li>
         </ul>
       )}
       {(busy || shapeError) && (

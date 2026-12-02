@@ -100,21 +100,30 @@ export function changedFields(base, values) {
 }
 
 /**
- * 고정 경계 → 3D 선 목록 [[p0, p1]…] (설계 JSON boundary 의 where='region': 판의 v ≤ v_max 구간).
- * 판 외곽 점 중 v 가 v_max 이하인 점들의 u 범위를 v_max 높이의 선 하나로 그린다(바닥 고정 표시용).
+ * 고정 경계 → 3D 선 목록 [[p0, p1]…].
+ * where='region'  : 판의 v ≤ v_max 구간 — 외곽 점 중 v 가 v_max 이하인 점들의 u 범위를 v_max 높이의 선 하나로(바닥 고정).
+ * where='region_u': 판의 u ≤ u_max 구간 — 외곽 점 중 u 가 u_max 이하인 점들의 v 범위를 u_max 자리의 세로 선 하나로
+ *                   (B형 러그의 벽 쪽 세로 변, 2026-12-02).
+ * out = 판 바깥(고정된 쪽) 단위 방향 — 3D 빗금을 그 쪽으로 긋는다(바닥 = −v, 벽 = −u).
  */
 export function boundaryLines(design, stepDeg = 5) {
   const plates = new Map(designToPlates(design, stepDeg).map((p) => [p.id, p]));
   const out = [];
   for (const b of design?.boundary || []) {
-    if (b.where !== 'region' || b.kind !== 'fixed') continue;
+    if (b.kind !== 'fixed' || (b.where !== 'region' && b.where !== 'region_u')) continue;
     const p = plates.get(b.plate);
     if (!p) continue;
+    const at = (u, v) => [0, 1, 2].map((i) => p.origin[i] + u * p.u[i] + v * p.v[i]);
+    if (b.where === 'region_u') {
+      const umax = Number(b.u_max ?? 0);
+      const vs = p.outline.filter(([u]) => u <= umax + 1e-6).map(([, v]) => v);
+      if (vs.length >= 2) out.push({ plate: p.id, line: [at(umax, Math.min(...vs)), at(umax, Math.max(...vs))], out: p.u.map((x) => -x) });
+      continue;
+    }
     const vmax = Number(b.v_max ?? 0);
     const us = p.outline.filter(([, v]) => v <= vmax + 1e-6).map(([u]) => u);
     if (us.length < 2) continue;
-    const at = (u) => [0, 1, 2].map((i) => p.origin[i] + u * p.u[i] + vmax * p.v[i]);
-    out.push({ plate: p.id, line: [at(Math.min(...us)), at(Math.max(...us))] });
+    out.push({ plate: p.id, line: [at(Math.min(...us), vmax), at(Math.max(...us), vmax)], out: p.v.map((x) => -x) });
   }
   return out;
 }

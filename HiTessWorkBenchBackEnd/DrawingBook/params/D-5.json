@@ -1,0 +1,56 @@
+{
+ "schema": "lugparams/0.1",
+ "code": "D-5",
+ "pdfPage": 13,
+ "source": "hand",
+ "form": "d_small_lug",
+ "values": {
+  "base_width": 200,
+  "side_height": 0,
+  "pin_height": 60,
+  "head_R": 90,
+  "hole_d": 46,
+  "main_t": 20,
+  "material": "SWS400B",
+  "swl_t": 5
+ },
+ "review": [
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "source: 치수는 도면을 보고 사람이 적은 값 — 자중 대조 3.5 kg (도면 3.53 kg, +0.2%)"
+  },
+  {
+   "path": "/load_cases",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "load_angles: 도면에 '사용 용도' 하중 그림이 없어 D형 기본(위 0, 면내 45, 90, 옆 기울기 10°)으로 검토합니다. 본판이 좌우 대칭이라 −45, −90 은 같은 경우입니다. 실제 슬링 각도가 다르면 고치세요."
+  },
+  {
+   "path": "/welds",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "welds: 바닥 용접은 모델에 넣지 않음(바닥 고정)"
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "thickness: 재료표 16~20t 중 도면 자중(3.53 kg)과 맞는 20t 를 씀(16t 면 −20%). 16t 로 만든 러그라면 두께 칸을 고치세요."
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "D-5A 는 핀 중심 높이 80, 핀 구멍 Ø61, 핀 지름 57 로 고칩니다(자중 3.93 kg, 도면 3.99). D-5P 는 그 위에서 핀 구멍 Ø80 으로 고칩니다(도면 3.60 kg)."
+  }
+ ],
+ "mass_kg": 3.537,
+ "drawing_mass_kg": 3.53
+}

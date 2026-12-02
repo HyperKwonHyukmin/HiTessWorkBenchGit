@@ -1597,10 +1597,14 @@ async def run_drawing_book_params(pdf_page: int, payload: LugParamsRunRequest,
     ))
     # 옛 엔진(--design 모름)이면 작업을 띄우기 전에 알린다 — 화면은 실행 때 직전 결과를 비운다('다시 만들기'와 같은 검사)
     from ..services.drawing_to_analysis_service import (
-        FAIL_LUGSHELL_DESIGN_UNSUPPORTED, engine_supports_lugshell_design,
+        FAIL_LUGSHELL_DESIGN_UNSUPPORTED, FAIL_LUGSHELL_WALL_FIX_UNSUPPORTED, design_needs_new_engine,
+        engine_supports_lugshell_design, engine_supports_wall_fix,
     )
     if not await run_in_threadpool(engine_supports_lugshell_design, exe_path):
         raise HTTPException(status_code=409, detail=FAIL_LUGSHELL_DESIGN_UNSUPPORTED)
+    # B형(벽 + 바닥 고정)과 판 한 장 러그는 12-02 엔진만 푼다 — 145 에서 백엔드가 exe 보다 먼저 반영돼도 이유를 바로 알린다
+    if design_needs_new_engine(design) and not await run_in_threadpool(engine_supports_wall_fix, exe_path):
+        raise HTTPException(status_code=409, detail=FAIL_LUGSHELL_WALL_FIX_UNSUPPORTED)
 
     work_dir, timestamp = make_work_dir(payload.employee_id, "DrawingToAnalysis")
     pdf_path = os.path.join(work_dir, drawing_book.safe_stem(item) + ".pdf")

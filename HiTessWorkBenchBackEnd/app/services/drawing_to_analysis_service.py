@@ -534,29 +534,60 @@ def engine_supports_lugshell(exe_path: str) -> bool:
     return _lugshell_support_cache[key]
 
 
-_lugshell_design_cache: dict = {}
+_lugshell_help_cache: dict = {}
+
+
+def _lugshell_help(exe_path: str) -> str:
+    """exe 'lugshell --help' 출력. exe 수정 시각 기준으로 기억한다(확인 실패는 빈 글자 = 옛 엔진으로 봄)."""
+    try:
+        key = (os.path.abspath(exe_path), os.path.getmtime(exe_path))
+    except OSError:
+        return ""
+    if key not in _lugshell_help_cache:
+        try:
+            r = subprocess.run([exe_path, "lugshell", "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=120)
+            _lugshell_help_cache[key] = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("lugshell --help 확인 실패: %s", e)
+            _lugshell_help_cache[key] = ""
+    return _lugshell_help_cache[key]
 
 
 def engine_supports_lugshell_design(exe_path: str) -> bool:
     """exe 의 lugshell 명령이 --design(고친 설계 JSON 으로 다시 만들기, 2026-11-11~)을 아는지."""
-    try:
-        key = (os.path.abspath(exe_path), os.path.getmtime(exe_path))
-    except OSError:
+    return "--design" in _lugshell_help(exe_path)
+
+
+def engine_supports_wall_fix(exe_path: str) -> bool:
+    """exe 가 벽 쪽 세로 변 고정(boundary where = region_u, B형 러그, 2026-12-02~)을 아는지 — --design 도움말의 표식."""
+    return "region_u" in _lugshell_help(exe_path)
+
+
+def design_needs_new_engine(design: dict) -> bool:
+    """12-02 엔진(표식 region_u)이라야 풀리는 설계인지.
+
+    - 벽 고정(region_u, B형): 옛 엔진은 스키마 검사에서 '모델 검증 실패'로만 끝나 이유가 안 보인다.
+    - 판 한 장 + 메시에 끼울 고정 선 없음(D-2~D-8, B-5~B-15): 옛 엔진은 gmsh 빈 fragment 로 KeyError 를 내고 죽는다.
+    """
+    d = design or {}
+    bnd = d.get("boundary") or []
+    if any(b.get("where") == "region_u" for b in bnd):
+        return True
+    plates = d.get("plates") or []
+    if len(plates) != 1 or "circle" in (plates[0].get("outline") or {}):
         return False
-    if key not in _lugshell_design_cache:
-        try:
-            r = subprocess.run([exe_path, "lugshell", "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=120)
-            blob = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
-            _lugshell_design_cache[key] = "--design" in blob
-        except Exception as e:  # noqa: BLE001
-            logger.warning("lugshell --design 지원 확인 실패: %s", e)
-            _lugshell_design_cache[key] = False
-    return _lugshell_design_cache[key]
+    lp = plates[0]["outline"]
+    vmin = min([lp["start"][1]] + [(s.get("line") or s.get("arc"))[1] for s in lp.get("segments", [])])
+    return not any(b.get("where") == "region" and b.get("v_max", vmin) > vmin + 0.05 for b in bnd)
 
 
 FAIL_LUGSHELL_DESIGN_UNSUPPORTED = (
     "서버의 DrawingToAnalysis 엔진이 옛 버전이라 고친 값으로 다시 만들 수 없습니다. 관리자에게 엔진 교체를 요청하세요."
+)
+FAIL_LUGSHELL_WALL_FIX_UNSUPPORTED = (
+    "서버의 DrawingToAnalysis 엔진이 옛 버전이라 벽에 붙는 러그(B형)나 판 한 장짜리 러그(D-2~D-8)를 풀 수 없습니다. "
+    "관리자에게 엔진 교체를 요청하세요."
 )
 
 
@@ -706,6 +737,16 @@ def task_execute_drawing_to_analysis(
                 status_msg = "Failed"
                 user_reason = FAIL_LUGSHELL_DESIGN_UNSUPPORTED
                 engine_output_parts.append("[Error] " + FAIL_LUGSHELL_DESIGN_UNSUPPORTED)
+                raise RuntimeError(user_reason)
+            try:
+                with open(design_path, encoding="utf-8") as fh:
+                    needs_wall = design_needs_new_engine(json.load(fh))
+            except Exception:  # noqa: BLE001 — 설계 JSON 을 못 읽거나 모양이 틀리면 엔진이 구체적인 이유를 낸다
+                needs_wall = False
+            if needs_wall and not engine_supports_wall_fix(resolved_exe):
+                status_msg = "Failed"
+                user_reason = FAIL_LUGSHELL_WALL_FIX_UNSUPPORTED
+                engine_output_parts.append("[Error] " + FAIL_LUGSHELL_WALL_FIX_UNSUPPORTED)
                 raise RuntimeError(user_reason)
             engine = "lugshell"
             mode = "lug"

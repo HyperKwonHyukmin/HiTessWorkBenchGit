@@ -227,15 +227,18 @@ def test_run_params_409_when_engine_lacks_design(db_session, tmp_path, monkeypat
 
 def test_hand_params_items_build_and_match_drawing_mass():
     """사람이 적은 치수(T형 등, source = hand): 색인에 붙어 있고, 형상이 만들어지며 자중이 도면과 3% 안.
-    도면 자중 표기 자체가 어긋난 장(형상은 PDF 벡터와 맞음)은 drawing_mass_note 에 이유를 적고 10% 까지 허용한다(A-20, A-40)."""
+    도면 자중 표기 자체가 어긋난 장(형상은 PDF 벡터와 맞음)은 drawing_mass_note 에 이유를 적고 10% 까지 허용한다(A-20, A-40).
+    그보다 큰 장은 치수 파일에 drawing_mass_tol 을 함께 적는다(D-8: 도면 자중이 재료표보다 얇은 16t 값, 2026-12-02)."""
     items = [i for i in drawing_book.load_index()["items"] if i.get("params") and not i.get("convertible")]
     codes = sorted(i["aliases"][0] for i in items)
-    assert {"T-5", "T-10", "T-15", "T-20", "T-30", "T-40", "T-50", "A-15", "A-20", "A-30", "A-40", "A-50"} <= set(codes)
+    assert {"T-5", "T-10", "T-15", "T-20", "T-30", "T-40", "T-50", "A-15", "A-20", "A-30", "A-40", "A-50",
+            "B-5", "B-10", "B-15", "B-20", "B-25", "D-2", "D-5", "D-8", "D-16"} <= set(codes)
     for code in codes:
         pf = lug_params.load_params(code)
         assert pf["source"] == "hand", code
         design, info = lug_params.build(pf["form"], pf["values"], code, pf.get("review"))
-        rel = 0.10 if pf.get("drawing_mass_note") else 0.03
+        rel = pf.get("drawing_mass_tol") or (0.10 if pf.get("drawing_mass_note") else 0.03)
+        assert rel <= 0.03 or pf.get("drawing_mass_note"), code  # 허용치를 넓히면 이유도 적는다
         assert info["mass_kg"] == pytest.approx(pf["drawing_mass_kg"], rel=rel), code
         assert info["marks"], code
 
@@ -255,3 +258,69 @@ def test_t_type_downward_case_allowed(db_session, tmp_path, monkeypatch):
     assert r.status_code == 200, r.text
     d = json.loads((work / "lug_design.json").read_text(encoding="utf-8"))
     assert [c["alpha_deg"] for c in d["load_cases"]] == [0, 135]
+
+
+def test_b_type_fixes_wall_and_deck():
+    """B형(2026-12-02): 본판 바닥(region v ≤ 0) + 벽 쪽 세로 변(region_u u ≤ 0) 고정. B-20 은 끝판이 하나 더 있고 바닥 고정."""
+    pf = lug_params.load_params("B-20")
+    design, info = lug_params.build(pf["form"], pf["values"], "B-20", pf.get("review"))
+    where = {(b["plate"], b["where"]) for b in design["boundary"]}
+    assert where == {("main", "region"), ("main", "region_u"), ("end", "region")}
+    assert next(b for b in design["boundary"] if b["where"] == "region_u")["u_max"] == 0
+    assert [p["id"] for p in design["plates"]] == ["main", "end"]
+    pf5 = lug_params.load_params("B-5")
+    d5, _ = lug_params.build(pf5["form"], pf5["values"], "B-5", pf5.get("review"))
+    assert [p["id"] for p in d5["plates"]] == ["main"]  # B-5~B-15 는 판 한 장
+    # B-5A(핀 구멍 Ø61, 핀 57): 확인 항목의 안내대로 고치면 형상이 만들어져야 한다(따낸 자리 둥근 모서리까지 여유 40.7 > 30.5)
+    d5a, _ = lug_params.build(pf5["form"], dict(pf5["values"], hole_d=61, pin_d=57), "B-5A", pf5.get("review"))
+    assert d5a["pin"]["hole_d"] == 61
+
+
+@pytest.mark.parametrize("supported,status", [(False, 409), (True, 200)])
+def test_run_params_b_type_needs_wall_fix_engine(db_session, tmp_path, monkeypatch, supported, status):
+    """옛 엔진(벽 고정 region_u 모름)이면 B형 해석 요청을 바로 409 로 돌려준다 — 145 에서 백엔드가 exe 보다 먼저 반영될 때."""
+    from app.services import drawing_to_analysis_service as svc
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(analysis, "make_work_dir", lambda emp, prog: (str(work), "20261202_100000"))
+    monkeypatch.setattr(analysis, "submit_analysis_job", lambda *a, **k: "job-b")
+    monkeypatch.setattr(drawing_book, "extract_page_pdf", lambda page, dst: None)
+    monkeypatch.setattr(svc, "engine_supports_lugshell_design", lambda exe: True)
+    monkeypatch.setattr(svc, "engine_supports_wall_fix", lambda exe: supported)
+    pf = lug_params.load_params("B-15")
+    r = _client(db_session).post(f"/api/analysis/drawing-to-analysis/book/{_page('B-15')}/run-params",
+                                 json={"employee_id": "OWNER01", "values": pf["values"], "mesh_size": 10})
+    assert r.status_code == status, r.text
+    if status == 409:
+        assert "B형" in r.json()["detail"]
+
+
+def test_wall_fix_detection_reads_help_marker(monkeypatch, tmp_path):
+    """엔진 지원 판별은 'lugshell --help' 한 번을 읽어 --design 과 region_u 두 표식을 본다."""
+    from app.services import drawing_to_analysis_service as svc
+    exe = tmp_path / "fake.exe"
+    exe.write_bytes(b"x")
+    calls = []
+
+    class R:
+        stdout = "--design DESIGN  고친 설계 JSON ... 고정 경계 region_u(벽 쪽 세로 변) 지원".encode("utf-8")
+        stderr = b""
+
+    monkeypatch.setattr(svc.subprocess, "run", lambda *a, **k: calls.append(a) or R())
+    svc._lugshell_help_cache.clear()
+    assert svc.engine_supports_lugshell_design(str(exe)) and svc.engine_supports_wall_fix(str(exe))
+    assert len(calls) == 1  # 같은 exe 는 한 번만 묻는다
+    assert svc.design_needs_new_engine({"boundary": [{"where": "region_u"}]})
+    # 판 한 장 + 바닥 고정만(끼울 선 없음) → 새 엔진 필요 / lap 선이 있거나 판이 여럿이면 옛 엔진도 된다
+    box = {"start": [0, -20], "segments": [{"line": [100, -20]}, {"line": [100, 80]}, {"line": [0, 80]}, {"line": [0, -20]}]}
+    one = {"plates": [{"id": "main", "outline": box}], "boundary": [{"where": "region", "plate": "main", "v_max": -20}]}
+    lap = {"plates": [{"id": "main", "outline": box}], "boundary": [{"where": "region", "plate": "main", "v_max": 0}]}
+    two = {"plates": [{"id": "main", "outline": box}, {"id": "br", "outline": box}], "boundary": one["boundary"]}
+    assert svc.design_needs_new_engine(one)
+    assert not svc.design_needs_new_engine(lap)
+    assert not svc.design_needs_new_engine(two)
+    for code in ("D-2", "D-5", "D-8", "B-5"):
+        pf = lug_params.load_params(code)
+        assert svc.design_needs_new_engine(lug_params.build(pf["form"], pf["values"], code)[0]), code
+    pf = lug_params.load_params("D-16")
+    assert not svc.design_needs_new_engine(lug_params.build(pf["form"], pf["values"], "D-16")[0])  # 브래킷이 있어 옛 엔진도 됨

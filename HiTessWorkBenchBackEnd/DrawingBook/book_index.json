@@ -78,7 +78,8 @@
    "swl_t": 2.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-2.json"
   },
   {
    "code": "D-5, D-5A, D-5P",
@@ -97,14 +98,15 @@
    "swl_t": 5.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-5.json"
   },
   {
-   "code": "D-8, D-8A, D-8P",
+   "code": "D-8, D-8A, D-8B",
    "aliases": [
     "D-8",
     "D-8A",
-    "D-8P"
+    "D-8B"
    ],
    "name": "LIFTING LUG",
    "group": "lug",
@@ -116,7 +118,8 @@
    "swl_t": 8.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-8.json"
   },
   {
    "code": "D-16",
@@ -133,7 +136,8 @@
    "swl_t": 16.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/D-16.json"
   },
   {
    "code": "D-25",
@@ -734,7 +738,8 @@
    "swl_t": 5.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/B-5.json"
   },
   {
    "code": "B-10, B-10A",
@@ -752,7 +757,8 @@
    "swl_t": 10.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/B-10.json"
   },
   {
    "code": "B-15",
@@ -769,7 +775,8 @@
    "swl_t": 15.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/B-15.json"
   },
   {
    "code": "B-20",
@@ -786,7 +793,8 @@
    "swl_t": 20.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/B-20.json"
   },
   {
    "code": "B-25",
@@ -803,7 +811,8 @@
    "swl_t": 25.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/B-25.json"
   },
   {
    "code": "E-5",

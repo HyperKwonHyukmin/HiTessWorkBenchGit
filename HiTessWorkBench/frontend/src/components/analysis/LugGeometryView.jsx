@@ -9,7 +9,7 @@ import { designToPlates, plateBounds } from '../../utils/lugGeometry';
  * mark = 지금 고르는 치수 칸이 정하는 { plates:[판 id], lines:[[p0,p1]…] } — 그 판만 진하게, 나머지는 흐리게, 치수선은 늘 앞에.
  * loads = { center, arrows:[{id, dir, color, magN?, kN?}], focusId } — 핀 중심에서 하중 방향 화살표(하중 및 경계 단계).
  *   화살표 길이는 가장 큰 하중에 비례(최소 절반), 끝에 'LC1 490.5 kN' 글자.
- * fixedLines = [[p0,p1]…] — 고정 경계(바닥) 빨간 선. 둘 다 판에 가려지지 않게 맨 앞에 그린다.
+ * fixedLines = [[p0,p1,out?]…] — 고정 경계(바닥, 벽) 빨간 선. out = 빗금 방향(판 바깥, 없으면 아래). 둘 다 판에 가려지지 않게 맨 앞에 그린다.
  */
 const ROLE_COLOR = { main: 0x5b7fa6, doubler: 0xc9a227, stiffener: 0x3f9e8f };
 const MARK_COLOR = 0xe8590c;
@@ -107,16 +107,17 @@ function loadOverlay(loads, fixedLines, size) {
   if (fixedLines?.length) {
     const mat = new THREE.LineBasicMaterial({ color: FIXED_COLOR });
     const tickLen = size * 0.03;
-    for (const [a, b] of fixedLines) {
+    for (const [a, b, out] of fixedLines) {
       const pa = new THREE.Vector3(...a);
       const pb = new THREE.Vector3(...b);
       const pts = [pa, pb];
-      // 고정 표시 빗금: 선을 따라 아래로 짧은 사선
+      // 고정 표시 빗금: 선을 따라 판 바깥(고정된 쪽)으로 짧은 사선 — 바닥은 아래, 벽은 벽 쪽(out 없으면 아래)
+      const side = out ? new THREE.Vector3(...out).normalize() : new THREE.Vector3(0, 0, -1);
       const n = Math.max(2, Math.round(pa.distanceTo(pb) / (tickLen * 1.5)));
       const seg = [];
       for (let k = 0; k <= n; k += 1) {
         const p = pa.clone().lerp(pb, k / n);
-        seg.push(p, p.clone().add(new THREE.Vector3(0, 0, -tickLen)).addScaledVector(pb.clone().sub(pa).normalize(), -tickLen * 0.6));
+        seg.push(p, p.clone().addScaledVector(side, tickLen).addScaledVector(pb.clone().sub(pa).normalize(), -tickLen * 0.6));
       }
       g.add(front(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat)));
       g.add(front(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(seg), mat)));

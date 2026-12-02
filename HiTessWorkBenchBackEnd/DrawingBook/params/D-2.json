@@ -1,0 +1,56 @@
+{
+ "schema": "lugparams/0.1",
+ "code": "D-2",
+ "pdfPage": 12,
+ "source": "hand",
+ "form": "d_small_lug",
+ "values": {
+  "base_width": 150,
+  "side_height": 75,
+  "pin_height": 75,
+  "head_R": 75,
+  "hole_d": 46,
+  "main_t": 10,
+  "material": "SWS400B",
+  "swl_t": 2
+ },
+ "review": [
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "source: 치수는 도면을 보고 사람이 적은 값 — 자중 대조 1.4 kg (도면 1.44 kg, +0.4%)"
+  },
+  {
+   "path": "/load_cases",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "load_angles: 도면에 '사용 용도' 하중 그림이 없어 D형 기본(위 0, 면내 45, 90, 옆 기울기 10°)으로 검토합니다. 본판이 좌우 대칭이라 −45, −90 은 같은 경우입니다. 실제 슬링 각도가 다르면 고치세요."
+  },
+  {
+   "path": "/welds",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "welds: 바닥 용접은 모델에 넣지 않음(바닥 고정)"
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "D-2A 는 같은 치수 파일에서 핀 구멍 Ø61 과 핀 지름 57 두 칸을 바꿉니다(SHACKLE PIN Ø57, CHAIN HOOK 용)."
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "D-2P(Ø80, 18t, 핀 높이 125, 전체 200)는 바닥이 R90 오목(A41 BLOCK 곡면 위 용접)이라 이 형식으로 만들지 않습니다."
+  }
+ ],
+ "mass_kg": 1.446,
+ "drawing_mass_kg": 1.44
+}

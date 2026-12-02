@@ -188,6 +188,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 
 - **이중관 PSA** — 🚫 엔진 폴더 `InHouseProgram/DoublePipe/Piping Stress Analysis for all load cases/` 는 외부 연구원 소유라 **수정하지 않는다**. WorkBench 개조는 `InHouseAdapters/doublepipe_psa/`(shim, cli, patches)에만. 145 는 소스 실행 모드(`.env DOUBLEPIPE_PSA_PYTHON`)라 엔진 폴더 `...for all load cases\` 에 파일만 바꿔 넣으면 다음 해석부터 반영된다. 어댑터는 엔진 `Main.run_pipeline` 에 위임하므로 해석 흐름을 어댑터에 다시 만들지 말 것(2026-11-26).
 - **DrawingToAnalysis** — 엔진 `WorkBenchSubModule\DrawingToAnalysis`(원격 없음). 백엔드가 `engine_supports_lugshell` 로 엔진 판을 확인해 순서가 바뀌어도 안 깨진다. 치수 파일은 `lugparams/` 로 내보낸다.
+  ⚠ 엔진 `params/` 를 고치면 `tools/export_lugparams.py <InHouse>/lugparams` 로 다시 내보낸다(백엔드는 그 복사본을 먼저 읽고 재시작 전까지 캐시). 145 는 lugparams → `git pull` → 재시작 순(늦으면 색인만 새로 떠서 '지원하지 않는 러그 형식' 422). 판 한 장 러그와 B형 벽 고정(`region_u`)은 2026-12-02 엔진 exe 이상이 필요하다(`design_needs_new_engine`, 옛 exe 면 409).
 - **Truss 소모듈 권상** — `TrussModuleAssessment` 는 TrussAssessment 판정 파일을 링크로 쓴다. 145 는 백엔드 반영이 Studio 공개보다 먼저(옛 서버는 Case 를 몰라 전체 BDF 로 푼다). Studio 집중질량 = Plywood(t/m², 평면도 영역으로 일부만 가능) + 하중 항목(평면도 사각형) — Square Tube 총중량 칸은 2026-11-20 없앴다(되살리지 말 것). Studio 소스는 git 이 아니라 고치기 전 `src` 백업.
 - **D Type Lug** — W1', W2' 는 입력 칸 없이 항상 0(사용자 결정).
 - **선체 가속도** — 샘플 PDF 는 UNC 평문을 작업 폴더로 복사하지 않고 그대로 넘긴다.

@@ -1,0 +1,57 @@
+{
+ "schema": "lugparams/0.1",
+ "code": "D-16",
+ "pdfPage": 15,
+ "source": "hand",
+ "form": "d_small_lug",
+ "values": {
+  "base_width": 300,
+  "side_height": 60,
+  "pin_height": 120,
+  "head_R": 100,
+  "hole_d": 61,
+  "bracket_offset": 85,
+  "bracket_width": 120,
+  "bracket_height": 130,
+  "bracket_top": 20,
+  "bracket_foot": 60,
+  "scallop_R": 40,
+  "scallop_foot": 30,
+  "main_t": 20,
+  "bracket_t": 20,
+  "material": "SWS400B",
+  "swl_t": 16
+ },
+ "review": [
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "source: 치수는 도면을 보고 사람이 적은 값 — 자중 대조 10.4 kg (도면 10.4 kg, +0.4%)"
+  },
+  {
+   "path": "/load_cases",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "load_angles: 도면 '사용 용도' LOADING 범위 약 180°(±90°), 옆 기울기 θmax 10°. 엇갈린 브래킷이라도 180° 돌리면 같은 모양이어서 +α 와 −α 는 같은 경우입니다 — 위 0, 면내 45, 90, 옆 10° 로 검토합니다."
+  },
+  {
+   "path": "/welds",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "welds: 바닥 용접은 모델에 넣지 않음(바닥 고정)"
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "bracket: 브래킷 2장은 핀 중심에서 ±85 자리에 한 장씩 본판의 서로 반대 면에 붙습니다(정면도 실선 = 앞 면, 점선 = 뒷 면). 모양 = 밑변 120, 높이 130, 위 평평한 폭 20, 바깥 높이 60, 따낸 자리 R40 + 곧은 30. 괄호 치수(재생 최소 촌법)는 쓰지 않음"
+  }
+ ],
+ "mass_kg": 10.446,
+ "drawing_mass_kg": 10.4
+}

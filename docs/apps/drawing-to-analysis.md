@@ -33,7 +33,12 @@
   ⚠ Job Center 조회(`GlobalJobPoller`)는 이제 최대 30분(`POLLING_POLICY.globalJobMaxRetries`) — 예전 3분에서 포기하면 그 Failed 가 페이지 저장 상태로 전해져 페이지 조회까지 멈추고 근거 없는 실패가 떴다(모든 앱 공통).
   ⚠ 이 서비스의 자식 실행(엔진 exe, bridge, Nastran)은 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` — 서버 콘솔 창의 Ctrl+C 에 bridge 가 0xC000013A 로 죽어 모델 JSON 없이 '성공'한 일(11-16). 다른 서비스는 아직 그대로.
   **145 순서**: InHouse `DrawingToAnalysis.exe`(sha256 dfef832b…) + `lugparams/`(0.2) 먼저 → `git pull` + 재시작 → 새 exe.
-- **T-5, T-10 과 A-15~A-50 (2026-11-17)** — 새 형식 `t_tilted_lug`(엔진 `254aacf`, WorkBench `d6e6f32`), `a_type_lug`(**미커밋**). 상세 = 계획 문서 'T-5 · T-10', 'A형' 절.
+- **T-5, T-10 과 A-15~A-50 (2026-11-17)** — 새 형식 `t_tilted_lug`(엔진 `254aacf`, WorkBench `d6e6f32`), `a_type_lug`(엔진 `d48a85c`, 12-02 커밋). 상세 = 계획 문서 'T-5 · T-10', 'A형' 절.
   치수 파일만 늘고 exe 는 그대로다(설계 JSON 은 서버가 만들어 `lugshell --design` 에 넘김) — 145 는 T형 exe 뒤 `lugparams/` 만 다시 복사(0.4).
   손 치수 자중 3% 규칙의 첫 예외: A-20(−6.4%), A-40(+8.0%)은 형상이 PDF 벡터와 맞아 도면 자중 표기 오차로 보고 `drawing_mass_note` 에 이유를 적는다(시험이 그때만 10%).
   치수가 없는 기하(기울기, 따낸 자리)는 PDF 벡터(`page.get_drawings()`)로 잰다 — 이 세션의 방법.
+- **B형 B-5~B-25 (2026-12-02, 엔진 `95d7507`)** — 새 형식 `b_type_lug`, 벽 + 바닥 두 변 고정(엔진 새 경계 `region_u`), B-20, B-25 는 끝판 ②. 상세 = 계획 문서 'B형' 절.
+  ⚠ **이번에는 exe 도 바뀐다**(벽 고정, 판 한 장 메시 결함 수정). 145 는 InHouse exe(sha256 66d02a58…) + `lugparams/`(0.6, D형 소형까지) → `git pull` → 재시작. 옛 exe 면 B형 해석 요청이 409('엔진이 옛 버전') 로 막힌다.
+  수계산 하단 단면은 바닥 변만 봐서 판 한 장인 B-5~B-15 는 면외 15° 에서 NG(1.94~2.25) — 벽 용접을 넣는 식은 판단 필요.
+- **D형 소형 D-2, D-5, D-8, D-16 (2026-12-02, 엔진 `95d7507`)** — 새 형식 `d_small_lug`, D-16 은 엇갈린 브래킷 2장(예전 자동 읽기가 막던 장). 상세 = 계획 문서 'D형 소형' 절.
+  D-8 도면 자중은 16t 값이라 재료표 18~20t 와 어긋남(18t 로 해석, 확인 항목). 색인 'D-8P' → 'D-8B'(도면 표제란). 판 한 장 러그는 새 exe 필요(옛 exe 면 409).

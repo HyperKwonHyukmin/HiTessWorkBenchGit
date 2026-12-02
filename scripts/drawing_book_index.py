@@ -60,6 +60,9 @@ NOT_ANALYSABLE_PREFIX = ("SH-",)   # U-SHACKLE (구매품)
 # 쪽 범위와 다른 묶음 — 목차의 반목 소제목 끝에 붙어 있지만 LIFTING 하중조절 JIG 는 해석 대상인 리깅 기자재다
 GROUP_OVERRIDE = {"EX-057": "rigging", "EX-058": "rigging"}
 
+# 목차와 도면 표제란이 다른 기호 — 도면(표제란, 치수 표)을 따른다 (2026-12-02: 목차 'D-8P', 도면 14쪽 'D-8B')
+CODE_OVERRIDE = {"D-8, D-8A, D-8P": "D-8, D-8A, D-8B"}
+
 
 def group_of(book_page: int, code: str = "") -> tuple[str, str]:
     if code in GROUP_OVERRIDE:
@@ -241,6 +244,7 @@ def main() -> int:
     items = []
     for r in toc:
         bp = r["bookPage"]
+        r["code"] = CODE_OVERRIDE.get(r["code"], r["code"])
         aliases = expand_aliases(r["code"])
         first = aliases[0] if aliases else norm_code(r["code"])
         gid, glabel = group_of(bp, first)

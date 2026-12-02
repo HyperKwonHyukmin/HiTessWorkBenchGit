@@ -1,0 +1,60 @@
+{
+ "schema": "lugparams/0.1",
+ "code": "B-15",
+ "pdfPage": 44,
+ "source": "hand",
+ "form": "b_type_lug",
+ "values": {
+  "base_width": 280,
+  "height": 240,
+  "head_R": 120,
+  "pin_back": 140,
+  "pin_height": 120,
+  "notch_width": 60,
+  "notch_height": 60,
+  "notch_R": 30,
+  "hole_d": 61,
+  "main_t": 20,
+  "material": "SWS400B",
+  "swl_t": 15
+ },
+ "review": [
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "source: 치수는 도면을 보고 사람이 적은 값 — 자중 대조 9.1 kg (도면 9.07 kg, +0.0%)"
+  },
+  {
+   "path": "/boundary",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "boundary: 도면 용접 표시가 왼쪽 세로 변(벽)과 바닥 변을 가리켜 두 변을 고정했습니다. 수계산 하단 단면은 바닥 변만 봅니다(벽 용접을 빼서 보수적)."
+  },
+  {
+   "path": "/load_cases",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "load_angles: 도면 '사용 용도' 그림의 LOADING 범위 약 135° 를 벽 쪽 위 45°(−45°) ~ 벽 반대쪽 수평(90°)으로 읽어 0, 90, 45, −45 네 경우 + 옆 기울기 15° 로 검토합니다. 실제 슬링 각도가 다르면 고치세요."
+  },
+  {
+   "path": "/welds",
+   "status": "missing",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "welds: 용접은 모델에 넣지 않음(벽, 바닥 고정). 괄호 치수(재생 최소 촌법)는 쓰지 않음"
+  },
+  {
+   "path": "/plates",
+   "status": "single_source",
+   "from_text": null,
+   "from_geometry": null,
+   "note": "pin: 핀 구멍 중심은 오른쪽 끝에서 140, 머리 R 중심은 120 — 도면 치수와 PDF 벡터가 같음(구멍이 머리 중심보다 20 안쪽)"
+  }
+ ],
+ "mass_kg": 9.072,
+ "drawing_mass_kg": 9.07
+}
