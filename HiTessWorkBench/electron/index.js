@@ -20,6 +20,7 @@ const deviceLogin = require("./device-login");
 const { installCertificatePinning, serverFetch, secureServerUrl, DEV_PINS } = require("./server-pins");
 const { installSingleInstance } = require("./single-instance");
 const studioSettings = require("./studio-settings");
+const resultBundle = require("./result-bundle");
 
 // 앱 이름 — Studio 등 자식 BrowserWindow 가 window.alert()/confirm() 호출 시
 // 다이얼로그 제목으로 사용됨. 미설정 시 개발 모드 기본값 'electron-app' 이 노출되므로,
@@ -458,6 +459,72 @@ ipcMain.handle("shell:openPath", async (_, rawPath) => {
     return { ok: false, error: e.message || String(e) };
   }
 });
+
+// 해석 결과 여러 파일을 고른 폴더 하나에 저장(Truss Structural Assessment '한 폴더에 모두 저장', 2026-12-03).
+// payload = { items: [{ url, fileName }], headers: { Authorization }, dir? }
+//   dir 이 없으면 폴더 선택 창을 띄운다. dir 은 이 실행 중에 사용자가 이 창에서 고른 폴더만 받는다
+//   (실패한 것만 다시 받을 때 폴더를 또 묻지 않으려고 — 화면이 임의 경로를 넘기지 못하게).
+// 같은 이름이 있으면 덮어쓰기 전에 한 번 묻는다. 진행은 'results:bundle-progress' 로 보낸다.
+// 한 번에 하나만 — 두 곳(3단계 카드, 결과 파일 창)에서 동시에 같은 폴더로 받으면 같은 .part 에 겹쳐 쓴다.
+const pickedBundleDirs = new Set();
+let bundleSaving = false;
+ipcMain.handle("results:saveBundle", async (event, payload) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    return { ok: false, error: "본창에서만 쓸 수 있습니다." };
+  }
+  if (bundleSaving) return { ok: false, error: "다른 저장이 아직 진행 중입니다. 끝난 뒤 다시 눌러 주세요." };
+  bundleSaving = true;
+  try {
+    return await saveResultBundle(event, payload);
+  } finally {
+    bundleSaving = false;
+  }
+});
+
+async function saveResultBundle(event, payload) {
+  const checked = resultBundle.validateBundleItems(payload?.items);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  const items = checked.items;
+
+  let dir = typeof payload?.dir === "string" ? path.normalize(payload.dir) : null;
+  if (dir && !pickedBundleDirs.has(dir)) return { ok: false, error: "저장 폴더를 다시 골라 주세요." };
+  if (!dir) {
+    const pick = await dialog.showOpenDialog(mainWindow, {
+      title: "결과 파일을 저장할 폴더 선택",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (pick.canceled || pick.filePaths.length === 0) return { ok: false, canceled: true };
+    dir = path.normalize(pick.filePaths[0]);
+    pickedBundleDirs.add(dir);
+  }
+  if (!fs.existsSync(dir)) return { ok: false, error: `폴더가 없습니다: ${dir}` };
+
+  const existing = resultBundle.existingNames(dir, items);
+  if (existing.length > 0) {
+    const answer = await dialog.showMessageBox(mainWindow, {
+      type: "question",
+      title: "같은 이름의 파일",
+      message: `${items.length}개 중 ${existing.length}개가 이 폴더에 이미 있습니다. 덮어쓸까요?`,
+      detail: existing.join("\n"),
+      buttons: ["덮어쓰기", "취소"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (answer.response !== 0) return { ok: false, canceled: true, dir };
+  }
+
+  const sender = event.sender;
+  const results = await resultBundle.saveBundle({
+    dir,
+    items,
+    headers: resultBundle.pickAuthHeader(payload?.headers),
+    // https 는 net.fetch(인증서 고정 검사), 옛 http 주소는 https 로 올려서 받는다
+    fetchImpl: (url, init) => serverFetch(net, secureServerUrl(url), init),
+    onProgress: (p) => { if (!sender.isDestroyed()) sender.send("results:bundle-progress", p); },
+  });
+  return { ok: results.every((r) => r.ok), dir, results };
+}
 
 ipcMain.handle("download-client", (event, url) => {
   return new Promise((resolve, reject) => {

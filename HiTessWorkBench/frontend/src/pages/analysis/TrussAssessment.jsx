@@ -14,6 +14,7 @@ import { usePolling } from '../../hooks/usePolling';
 import AssessmentBdfViewer from '../../components/analysis/AssessmentBdfViewer';
 import MultiJsonViewer from '../../components/analysis/AssessmentResultTable';
 import AssessmentProjectModal from '../../components/analysis/AssessmentProjectModal';
+import AssessmentBundleSave from '../../components/analysis/AssessmentBundleSave';
 import FileBasedPageBanner from '../../components/analysis/FileBasedPageBanner';
 import SolverCredit from '../../components/ui/SolverCredit';
 import { useToast } from '../../contexts/ToastContext';
@@ -995,6 +996,12 @@ export default function TrussAssessment() {
                         <p className="text-xs text-slate-600">결과 JSON 마다 Load Case별 Summary · Element Assessment · Distribution Panel · Side Support 시트. F06·OP2 원본도 같은 창에서 받습니다.</p>
                       </div>
                       {delivered && <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><CheckCircle2 size={13} aria-hidden="true" /> 받음</span>}
+                      <AssessmentBundleSave
+                        variant="inline"
+                        resultInfo={projectData.result_info}
+                        disabled={projectData.files_available === false}
+                        onSaved={() => updateState({ delivered: true })}
+                      />
                       <button
                         type="button"
                         onClick={openReport}

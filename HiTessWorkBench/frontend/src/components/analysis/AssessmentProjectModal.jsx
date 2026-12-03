@@ -5,6 +5,7 @@ import { extractFilename } from '../../utils/fileHelper';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import { useToast } from '../../contexts/ToastContext';
+import AssessmentBundleSave from './AssessmentBundleSave';
 
 /**
  * @param {object} props
@@ -150,6 +151,13 @@ export default function AssessmentProjectModal({ project, onClose, onViewResultM
           </div>
         ) : (
         <div className="space-y-6">
+          {/* 한 폴더에 모두 저장 — 폴더를 한 번 고르면 아래 파일을 모두 그 폴더에 받는다(Electron 에서만) */}
+          <AssessmentBundleSave
+            resultInfo={project?.result_info}
+            onSaved={() => onDownloaded?.('bundle')}
+            onFilesMissing={() => setFilesMissing(true)}
+          />
+
           {jsonFiles.length > 0 && (
             <div className="space-y-3">
               <p className="text-xs text-slate-500 mb-4">

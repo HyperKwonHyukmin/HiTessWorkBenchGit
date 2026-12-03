@@ -28,6 +28,8 @@ const VALID_RECEIVE_CHANNELS = [
   'viewer:model-saved',
   // Hi-TESS LogBook 창에서 [WorkBench로 보내기] 한 모델(main 이 발신 창·origin 확인 후 전달)
   'logbook:model-picked',
+  // 결과 묶음 저장 진행(파일 몇 번째, 받은 바이트)
+  'results:bundle-progress',
 ];
 const VALID_INVOKE_CHANNELS  = [
   'list-dir-csvs',
@@ -90,6 +92,8 @@ const VALID_INVOKE_CHANNELS  = [
   'viewer:readLocalFile',
   // 개발자 런북: 탐색기 열기
   'shell:openPath',
+  // 해석 결과 여러 파일을 고른 폴더 하나에 저장(Truss Structural Assessment)
+  'results:saveBundle',
   // Download Center: ServerIP.txt 를 C:\temp 에 바로 적용 (레거시 프로그램이 읽는 위치)
   'place-server-ip',
   // 외부/별도 웹앱을 WorkBench 내부의 별도 창(BrowserWindow)으로 오픈
