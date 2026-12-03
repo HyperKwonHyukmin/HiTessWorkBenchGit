@@ -102,6 +102,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | BDF 3D 미리보기 변환기와 엔진 | **LogBook** (여기서 고치지 않음) | `app/services/bdf_preview/`, `components/bdfPreview/lb/` | 없음 |
 | PBAR 바깥 치수(가장 먼 응력 회복점 × 2, 없으면 √A) | 자세안정성 엔진 `PropertyDimensionHelper.PbarExtent` | Truss Lifting Studio `data/pbarSection.js` | 양쪽 시험(같은 3321 값 650) |
 | Truss 소모듈 판정(UC > 1 = 실패, 빠진 부재 있으면 검토 필요) | 프론트 `utils/trussLiftingVerdict.js` | Truss Lifting Studio `data/trussAssessmentView.js` | 양쪽 시험 |
+| Truss 결과 Excel 저장 이름(`<JSON 이름>_Results.xlsx`) | `AssessmentProjectModal` 개별 버튼 | `utils/assessmentBundle.js`(한 폴더에 모두 저장) | 없음 |
 | 권상 부모 App 이름 | 백엔드 `services/lifting_programs.py` `LIFTING_PARENT_PROGRAMS` | `usage_rollup.ROLLUP_PARENTS` | `test_truss_module_lifting.py` |
 
 ## 이 파일에 쓰는 것 (2026-11-19 정리)
@@ -129,6 +130,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | 이중관 PSA | `docs/apps/doublepipe-psa.md` |
 | Truss 소모듈 권상 | `docs/apps/truss-module-lifting.md` |
 | D Type Lug | `docs/apps/d-type-lug.md` |
+| Truss Structural Assessment (입출력, 결과 한 폴더에 모두 저장) | `docs/apps/truss-assessment.md` |
 | PSA 평가보고서 자동화 (엑셀 하나 = Line 하나, 그림 이름 = 보고서 제목) | `docs/plans/2026-11-17-psa-report-automation-plan.md` |
 | 자동화 협의체 과제 현황 (관리자만, 앱 메뉴 + 브라우저 `/council/`) | `docs/plans/2026-11-25-automation-council-tasks-plan.md` |
 | MB 변환 채점과 점수판 (70 로컬 도구 `scripts/mb_engine_regress/scoreboard/serve.py`, WorkBench 메뉴 아님, 채점 절차는 `scripts/mb_engine_regress/README.md` '변환 채점') | `docs/plans/2026-11-26-mb-conversion-scoreboard-plan.md` |

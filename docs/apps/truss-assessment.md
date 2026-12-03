@@ -111,6 +111,21 @@
 
 ---
 
+## 결과 한 폴더에 모두 저장 (2026-12-03, WorkBench 1.8.1)
+
+현업 요청: 3단계 보고서 저장에서 xlsx, f06, op2 를 파일마다 저장 경로를 골라 받던 것을 한 번에 같은 폴더로.
+
+- 버튼 「한 폴더에 모두 저장」: 3단계 카드(`TrussAssessment.jsx`)와 결과 파일 창(`AssessmentProjectModal`, My Projects 에서도 열림) 맨 위. 개별 버튼은 그대로 둔다.
+- 흐름: 폴더 선택 창 한 번 → Electron main 이 서버에서 받아 그 폴더에 바로 쓴다(IPC `results:saveBundle`, `electron/result-bundle.js`). 렌더러 메모리를 거치지 않아 큰 OP2 도 받는 대로 디스크에 흐른다. 목록은 `utils/assessmentBundle.js` 가 `result_info` 의 `JSON_`, `F06_`, `OP2_` 키로 만든다.
+- 정한 것(사용자, 2026-12-03): 고른 폴더에 바로 저장(하위 폴더 안 만듦), 같은 이름이 있으면 덮어쓰기 전에 한 번 묻는다(Windows 기본 확인 창).
+- 지키는 것: 받을 수 있는 경로는 `/api/download`, `/api/analysis/export-xlsx` 두 개, 파일 이름은 경로 성분과 예약 이름을 거름, `<이름>.part` 로 받은 뒤 rename, 한 번에 하나만 저장(동시 저장은 같은 .part 에 겹쳐 씀), 다시 받기의 폴더는 그 실행 중에 사용자가 고른 폴더만.
+- 함정: 쓰기 스트림을 만든 뒤 `await` 를 끼우면 파일 열기 오류(쓸 수 없는 폴더)가 리스너 없이 터져 main 오류 창과 멈춤이 난다. `stream/promises` `pipeline` 에 곧바로 넘긴다(리뷰에서 재현, 시험 `result-bundle.test.js`).
+- 브라우저(Electron 아님)에서는 버튼을 그리지 않는다.
+- 커밋: `1e169ef`(기능), `e88d493`(1.8.1 릴리스). 배포 영향 = exe 재배포.
+- 확인 안 된 것: 실제 앱에서 버튼 누르기, 1.8.1 exe 실행, 145(https)에서 수백 MB OP2 받기(크기 일치, .part 안 남음). exe 배포는 사용자 몫.
+
+---
+
 ## 오류 유형
 
 | 오류 종류 | 예시 메시지 | 원인 | 대응 |
