@@ -1,6 +1,6 @@
 # Chain Locker Assessment — 신설 계획
 
-> 만든 날: 2026-12-04 · 상태: 1차 구현 완료(2026-12-04, 미커밋). 9절 확인 대기. 입출력 계약은 `docs/apps/chain-locker.md`
+> 만든 날: 2026-12-04 · 상태: 1차 구현 커밋 `f370c79`, 1.8.2 릴리스(2026-12-04, 145 반영 전). 9절 확인 대기. 입출력 계약은 `docs/apps/chain-locker.md`
 > 원본 계산서: `\\storage.hpc.hd.com\a476854\00_PROJECT\AA_300_CF44\[개인 자료]\권혁민 책임연구원\UnLock\복사본 Chain_Locker_Design - 3380.xlsx` (시트 `Simplified`, 작성 Shin Y.C, 26.10.15, Rev.0)
 > 위치: Parametric Apps (모드 `Parametric`, 신호색 emerald)
 
