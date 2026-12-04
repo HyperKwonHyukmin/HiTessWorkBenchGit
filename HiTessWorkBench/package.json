@@ -21,6 +21,7 @@
     "files": [
       "electron/**/*",
       "frontend/dist/**/*",
+      "!electron/node_modules{,/**/*}",
       "!electron/**/*.test.js",
       "!electron/**/*.spec.js"
     ],

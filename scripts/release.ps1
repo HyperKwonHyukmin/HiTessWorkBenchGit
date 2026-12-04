@@ -250,6 +250,13 @@ if (-not $exe) {
 $sizeMB = [Math]::Round($exe.Length / 1MB, 1)
 OK "산출물: $($exe.Name)  ($sizeMB MB)"
 
+# exe 안에 실린 것 검사 — 1.8.2 에 개발용 Electron 40(electron/node_modules)이 실려 69MB → 154MB 가 된 일(2026-12-04).
+# portable exe 는 실행 때마다 통째로 풀기 때문에 크기가 곧 실행 시간과 업데이트 시간이다.
+if (-not $Dry) {
+    & node (Join-Path $PSScriptRoot "check-exe-payload.mjs") $exe.FullName
+    if ($LASTEXITCODE -ne 0) { ERR "exe 내용물 검사 실패 — 이 exe 는 배포하지 마세요(scripts/check-exe-payload.mjs)"; exit 1 }
+}
+
 if ($BuildOnly) {
     Write-Host ""
     Write-Host "  ✓ exe 완료: $($exe.FullName)  (v$version, 배포 복사·태그는 건너뜀)" -ForegroundColor Green
