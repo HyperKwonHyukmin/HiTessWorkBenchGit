@@ -225,7 +225,7 @@ def test_calculator_apps_are_report_targets():
         "Carling Free Calculator", "Column Buckling Load Calculator",
         "Mast Post Assessment", "Jib Rest Assessment", "D Type Lug Assessment",
         "Simplified Hole Fatigue Assessment", "Section Property Calculator",
-        "Simple Beam Assessment", "Truss Structural Assessment",
+        "Simple Beam Assessment", "Chain Locker Assessment", "Truss Structural Assessment",
     ):
         spec = resolve_program(name)
         assert spec is not None, name

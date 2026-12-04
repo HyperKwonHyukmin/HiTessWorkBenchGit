@@ -290,6 +290,12 @@ PROGRAM_SPECS: Final[tuple[ProgramSpec, ...]] = (
         report_scope="supported",
     ),
     _spec(
+        "chain-locker", "Chain Locker Assessment",
+        capabilities=("calculator", "passport"),
+        input_keys=("input_json",),
+        report_scope="supported",
+    ),
+    _spec(
         # 단면 특성(면적·단면2차모멘트 등) 계산이라 판정 대상이 아니다.
         "section-property", "Section Property Calculator",
         capabilities=("calculator", "passport"),

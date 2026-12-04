@@ -548,3 +548,20 @@ def test_editing_card_info_does_not_contact_https_app(admin_client, tmp_path, lo
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["tls_cert"]["subject"] == "CN=app-one"
+
+
+def test_valid_art_names_match_frontend_card_art_names():
+    """백엔드 허용 그림 목록이 프론트 CARD_ART_NAMES 와 같아야 한다.
+
+    프론트에만 그림을 넣으면 App 설정에서 고를 수는 있지만 저장이 거절된다(2026-12-04 locker).
+    """
+    import re
+    from pathlib import Path
+
+    js = Path(__file__).resolve().parents[2] / "HiTessWorkBench" / "frontend" / "src" / "utils" / "cardArt.js"
+    if not js.exists():
+        pytest.skip("프론트 소스가 없는 배포 폴더")
+    match = re.search(r"CARD_ART_NAMES\s*=\s*\[([^\]]*)\]", js.read_text(encoding="utf-8"))
+    assert match, "cardArt.js 에서 CARD_ART_NAMES 를 찾지 못함"
+    frontend = re.findall(r"'([a-z]+)'", match.group(1))
+    assert tuple(frontend) == registry.VALID_ART_NAMES

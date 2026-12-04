@@ -3,7 +3,9 @@
  * 앱의 art 필드 → 분류 기본값(CATEGORY_ART) → null(모눈 + 분류 이름표만).
  */
 
-export const CARD_ART_NAMES = ['truss', 'frame', 'pipe', 'lift', 'beam', 'column', 'plate', 'weld', 'hull', 'doc'];
+// ⚠ 백엔드 services/external_app_registry.py VALID_ART_NAMES 와 같아야 한다(없으면 App 설정 저장이 거절된다).
+//   이름표는 components/admin/CardMetaFields.jsx ART_LABELS.
+export const CARD_ART_NAMES = ['truss', 'frame', 'pipe', 'lift', 'beam', 'column', 'plate', 'weld', 'hull', 'doc', 'locker'];
 
 // 분류 기본 그림. 여기에 없는 분류는 선화 없이 모눈과 이름표만 나온다.
 export const CATEGORY_ART = {
@@ -26,6 +28,7 @@ export const CATEGORY_ART = {
   'F06 Tools': 'doc',
   'Hull Accel': 'hull',
   'Report': 'doc',
+  'Chain Locker': 'locker',
 };
 
 

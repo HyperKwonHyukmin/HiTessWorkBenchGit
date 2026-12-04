@@ -869,6 +869,28 @@ DEFAULT_GUIDES = [
     },
     {
         "category": "Analysis Modules",
+        "title": "[파라메트릭] Chain Locker Assessment",
+        "content": (
+            "원형 Chain Locker 설계 계산서(Chain_Locker_Design, Simplified 시트)를 옮긴 파라메트릭 앱입니다. "
+            "최소 용적, 지름 범위, 최소 높이를 검사하고 벽과 바닥의 필요 판 두께를 계산합니다.\n\n"
+            "## 진입 경로\n\n"
+            "사이드바 → **Parametric Apps** → `Chain Locker Assessment` 카드 클릭\n\n"
+            "## 입력 항목\n\n"
+            "| 그룹 | 항목 | 단위 |\n"
+            "|------|------|------|\n"
+            "| 체인 | 지름 d, 길이 L, 무게 W(한쪽 Locker 기준), 밀도 ρ | mm, m, ton, kg/m³ |\n"
+            "| Chain Locker | 지름 D, 높이 h | m |\n"
+            "| 바닥 판 패널 | 길이 a(긴 변), 폭 b(짧은 변) | mm |\n\n"
+            "## 결과 확인\n\n"
+            "- 지름(26d~32d), 높이(S/A + 1.5 이상), 용적 검사 판정\n"
+            "- 벽 필요 두께 twall, 바닥 필요 두께 tbot (부식 여유 2 mm 포함, 최소 5 mm)\n"
+            "- 계산 과정(정하중, 동하중, 벽과 바닥 설계 하중, αp)과 고정 상수\n\n"
+            "연직 가속도 계수 az 는 1.0 으로 고정합니다(원본 Simplified 시트와 같음)."
+        ),
+        "author_id": "SYSTEM",
+    },
+    {
+        "category": "Analysis Modules",
         "title": "[파라메트릭] Column Buckling Load Calculator — AISC 기둥 좌굴 허용 하중",
         "content": (
             "**AISC 기준** 핀-핀 경계 조건에서 강재 기둥의 **최대 허용 사용 하중**을 산출합니다. 동심·편심 하중을 모두 지원합니다.\n\n"

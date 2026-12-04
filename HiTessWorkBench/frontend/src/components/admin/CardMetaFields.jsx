@@ -9,6 +9,7 @@ import { CARD_ART_NAMES } from '../../utils/cardArt';
 export const ART_LABELS = {
   truss: '트러스', frame: '프레임', pipe: '배관', lift: '권상', beam: '보',
   column: '기둥', plate: '판', weld: '용접', hull: '선체', doc: '문서',
+  locker: '체인 로커',
 };
 
 const CUSTOM = '__custom__';

@@ -97,6 +97,18 @@ const ART = {
       <path {...THIN} d="M16 28H94" />
     </>
   ),
+  // 원통 Chain Locker 와 위에서 내려오는 체인 고리, 안에 쌓인 체인 더미(점선).
+  locker: (
+    <>
+      <path {...S} d="M36 14V46A16 5 0 0 0 68 46V14" />
+      <ellipse {...S} cx="52" cy="14" rx="16" ry="5" />
+      <path {...THIN} d="M40 42Q46 36 52 39T64 42" />
+      <ellipse {...S} strokeWidth="1.2" cx="90" cy="4" rx="5" ry="2.4" />
+      <ellipse {...S} strokeWidth="1.2" cx="82" cy="8" rx="2.4" ry="4.4" transform="rotate(-50 82 8)" />
+      <ellipse {...S} strokeWidth="1.2" cx="74" cy="11" rx="5" ry="2.4" transform="rotate(-25 74 11)" />
+      <path {...S} strokeWidth="1" d="M64 13Q60 16 56 24" />
+    </>
+  ),
   doc: (
     <>
       <path {...S} d="M30 4H62L74 16V52H30ZM62 4V16H74" />

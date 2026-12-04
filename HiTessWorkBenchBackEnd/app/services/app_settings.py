@@ -80,6 +80,7 @@ GUARDED_ROUTES: tuple[tuple[str, str], ...] = (
     ("/api/column-buckling/", "Column Buckling Load Calculator"),
     ("/api/hole-calculation/", "Simplified Hole Fatigue Assessment"),
     ("/api/d-type-lug/", "D Type Lug Assessment"),
+    ("/api/chain-locker/", "Chain Locker Assessment"),
     # /free/report · /optimization/report 도 각 접두사에 함께 걸린다.
     ("/api/carling/free", "Carling Free Calculator"),
     ("/api/carling/optimization", "Carling Design Optimization"),

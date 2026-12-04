@@ -73,6 +73,7 @@ const RAW_ANALYSIS_DATA = [
   { mode: "Parametric", category: "Lug", title: "D Type Lug Assessment", description: "D-Type 러그의 브라켓 타입별 각도 케이스 강도와 Usage Factor를 계산합니다.", icon: SlidersHorizontal, color: "bg-emerald-600", tags: ["Lug", "D-Type", "Usage Factor"], devStatus: "Active", contributor: "김연태" },
   { mode: "Parametric", category: "Carling", title: "Carling Free Calculator", description: "하중과 Hull Plate 조건을 입력하여 Carling 설치 필요 여부를 판정합니다.", icon: SlidersHorizontal, color: "bg-emerald-600", tags: ["Carling", "Free", "Plate"], devStatus: "Active", contributor: "박준석" },
   { mode: "Parametric", category: "Carling", title: "Carling Design Optimization", description: "Carling H/T 범위를 탐색하여 기준을 만족하는 최소 중량 후보를 산출합니다.", icon: SlidersHorizontal, color: "bg-emerald-600", tags: ["Carling", "Optimization", "Weight"], devStatus: "Active", contributor: "박준석" },
+  { mode: "Parametric", category: "Chain Locker", title: "Chain Locker Assessment", description: "원형 Chain Locker 의 용적, 지름, 높이를 검사하고 벽과 바닥의 필요 판 두께를 계산합니다.", icon: SlidersHorizontal, color: "bg-emerald-600", tags: ["Chain Locker", "Scantling", "판 두께"], devStatus: "Developing", contributor: "신윤철" },
   // ── Productivity Apps (signature: amber) ──────── Active ──
   { mode: "Productivity", category: "BDF Tools", title: "BDF Scanner", description: "BDF 모델 파일의 유효성을 검증하고, 선택적으로 Nastran 해석 후 F06 결과를 요약합니다.", icon: Wrench, color: "bg-amber-500", tags: ["BDF", "유효성검증", "Nastran"], devStatus: "Active", contributor: "권혁민", relatedApps: ["F06 Parser", "HiTESS Model Builder"], transferOutputs: [{ key: 'f06', label: 'F06 파일', targetApp: 'F06 Parser' }] },
   { mode: "Productivity", category: "F06 Tools", title: "F06 Parser", description: "Nastran SOL 101 F06 파일에서 Displacement, SPC Force, CBAR/CBEAM/CROD 내력·응력을 추출하고 Subcase별 테이블로 조회합니다.", icon: Wrench, color: "bg-amber-500", tags: ["F06", "Nastran", "결과추출", "1D"], devStatus: "Active", contributor: "권혁민", relatedApps: ["BDF Scanner"], acceptsTransferFrom: ['BDF Scanner'] },
@@ -223,6 +224,11 @@ const APP_REGISTRY_OVERRIDES = {
     programNames: ["D Type Lug Assessment"],
     apiEndpoint: "/api/d-type-lug/calculate",
   },
+  "Chain Locker Assessment": {
+    menuName: "Chain Locker Assessment",
+    programNames: ["Chain Locker Assessment"],
+    apiEndpoint: "/api/chain-locker/calculate",
+  },
   "Carling Free Calculator": {
     menuName: "Carling Free Calculator",
     programNames: ["Carling Free Calculator"],
@@ -291,6 +297,7 @@ const APP_CAPABILITY_METADATA = {
   "Column Buckling Load Calculator": { inputFormats: ["Direct input"], outputFormats: ["Assessment", "JSON"], workflow: "Parametric" },
   "Simplified Hole Fatigue Assessment": { inputFormats: ["Direct input"], outputFormats: ["Assessment", "JSON"], workflow: "Parametric" },
   "D Type Lug Assessment": { inputFormats: ["Direct input"], outputFormats: ["Assessment", "JSON"], workflow: "Parametric" },
+  "Chain Locker Assessment": { inputFormats: ["Direct input"], outputFormats: ["Assessment", "JSON"], workflow: "Parametric" },
   "Carling Free Calculator": { inputFormats: ["Direct input"], outputFormats: ["Assessment"], workflow: "Parametric" },
   "Carling Design Optimization": { inputFormats: ["Direct input"], outputFormats: ["Candidate table"], workflow: "Parametric" },
   "BDF Scanner": { inputFormats: ["BDF"], outputFormats: ["Validation", "F06"], workflow: "File" },

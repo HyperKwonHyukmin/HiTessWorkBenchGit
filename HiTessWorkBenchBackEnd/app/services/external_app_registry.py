@@ -35,7 +35,7 @@ VALID_MODES = ("File", "Interactive", "Parametric", "Productivity")
 
 # 프론트 utils/cardArt.js CARD_ART_NAMES 와 같다 — 그림을 추가하면 양쪽 다.
 VALID_ART_NAMES = (
-    "truss", "frame", "pipe", "lift", "beam", "column", "plate", "weld", "hull", "doc",
+    "truss", "frame", "pipe", "lift", "beam", "column", "plate", "weld", "hull", "doc", "locker",
 )
 
 MAX_TAGS = 12

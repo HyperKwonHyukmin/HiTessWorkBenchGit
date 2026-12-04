@@ -25,6 +25,7 @@ from .routers import (
     app_settings,
     auth,
     carling,
+    chain_locker,
     chat,
     council,
     column_buckling,
@@ -242,6 +243,7 @@ def create_app(*, lifespan_handler=lifespan) -> FastAPI:
     application.include_router(column_buckling.router)
     application.include_router(hole_calculation.router)
     application.include_router(d_type_lug.router)
+    application.include_router(chain_locker.router)
     application.include_router(external_apps.jwks_router)
     application.include_router(external_apps.router)
     application.include_router(carling.router)

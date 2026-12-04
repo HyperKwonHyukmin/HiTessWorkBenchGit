@@ -62,6 +62,7 @@ const JibRestAssessment = lazy(() => import('./pages/analysis/JibRestAssessment'
 const ColumnBucklingCalculator = lazy(() => import('./pages/analysis/ColumnBucklingCalculator'));
 const HoleFatigueAssessment = lazy(() => import('./pages/analysis/HoleFatigueAssessment'));
 const DTypeLugAssessment = lazy(() => import('./pages/analysis/DTypeLugAssessment'));
+const ChainLockerAssessment = lazy(() => import('./pages/analysis/ChainLockerAssessment'));
 const CarlingCalculator = lazy(() => import('./pages/analysis/CarlingCalculator'));
 const IndependentTankAssessment = lazy(() => import('./pages/analysis/IndependentTankAssessment'));
 const SectionPropertyCalculator = lazy(() => import('./pages/analysis/SectionPropertyCalculator'));
@@ -609,6 +610,7 @@ function AppInner() {
       case 'Column Buckling Load Calculator': return <ColumnBucklingCalculator />;
       case 'Simplified Hole Fatigue Assessment': return <HoleFatigueAssessment />;
       case 'D Type Lug Assessment': return <DTypeLugAssessment />;
+      case 'Chain Locker Assessment': return <ChainLockerAssessment />;
       // key 분리: 같은 컴포넌트의 free↔optimization 전환 시 React 가 상태를 재사용하지 않고
       // 재마운트하도록 강제한다(이전 결과 잔존 방지 + Free→Optimization 입력 이관 초기화 보장).
       case 'Carling Free Calculator': return <CarlingCalculator key="carling-free" variant="free" />;
