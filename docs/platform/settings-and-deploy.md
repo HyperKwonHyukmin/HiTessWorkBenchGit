@@ -12,6 +12,11 @@
     **2026-11 부터 1.7.x**(사용자 지시 '11월이라 버전 네이밍 변경' — 1.6.33 은 빌드만 하고 같은 내용을 1.7.0 으로 배포). 달이 바뀔 때 minor 를 올리는지는 다음 달에 사용자에게 확인.
     버전만 올릴 때는 `pwsh scripts/check-versions.ps1`(인자 없음 = patch+1 **후 바로 커밋**, `-SetVersion X.Y.Z`, 확인만은 `-Check`). 4곳을 손으로 고치지 말 것.
     ⚠ 커밋 훅은 Bash 명령 문자열(커밋 메시지 포함)에 `config.js` 가 들어 있기만 해도 막는다 — 메시지는 파일로 넘기고 config.js 확인은 Grep 도구로.
+  - **배포 방식 재검토(2026-12-04, 결정 전)** — 사용자 불편 '업데이트와 실행이 느리다'를 검토했다. 기능이 많아서가 아니다(앱 코드 `app.asar` 7.6MiB = 전체의 3%, 페이지 72개 lazy 로딩).
+    - 확인한 것: `portable` 대상은 실행 때마다 `%TEMP%` 에 약 245MiB 를 풀고 끝나면 지운다(`dist_electron/builder-debug.yml` 의 NSIS 스크립트, 설정으로 끌 수 없음). 압축 풀기만 따로 재면 이 PC 에서 1.8.1 = 6.1초, 1.8.2 = 10.8초. 자동 업데이트는 매번 전체 exe 를 받는다. 10-15 이후 릴리스 53번 중 프런트만 바뀐 것이 34번(64%).
+    - 확인 안 한 것: 화면이 뜰 때까지의 전체 시간을 portable 과 풀어 둔 폴더(설치판 조건)로 비교한 값, 불편이 1.8.2 회귀 때문이었는지, 사용자 PC 가 `%LOCALAPPDATA%` 설치를 허용하는지, 1.8.3 exe 실제 실행.
+    - 다음 순서(추천, 사용자 결정 전): ① 이 PC 에서 1.8.3 portable 과 풀어 둔 폴더의 실행 시간을 2~3회씩 비교(WorkBench 를 2분쯤 닫아야 함, 사용자 허락 필요) → ② 차이가 3초 안쪽이면 portable 유지하고 릴리스를 주 2회쯤으로 묶기 → ③ 크면 빌드 대상만 사용자별 NSIS(`oneClick`, `perMachine: false`)로 바꾸고 업데이트는 지금처럼 전체 파일을 받아 설치 파일을 조용히 실행. electron-updater 차등 다운로드와 프런트를 서버에서 받는 방식은 혼자 운영하는 상황에 과해 뒤로 미룸(Codex 두 번째 의견은 NSIS + electron-updater 우선이었음).
+    - exe 내용 확인: `node scripts/check-exe-payload.mjs <exe>`(1.8.3 = exe 66.0MiB, 풀린 크기 244.7MiB, 통과).
 - 🚫 **`Darkmode.js/` 는 영구적으로 커밋하지 않는다 (사용자 지시).** 저장소 루트의 이 폴더는 **자체 `.git/` 를 가진 외부 라이브러리 클론**(50파일·1.3MB)이다. `git add -A` 로 넣으면 내부 파일이 아니라 **임베디드 저장소(gitlink) 한 줄**만 기록돼 다른 사람이 clone 하면 **빈 폴더가 되는 깨진 엔트리**가 된다. `.gitignore` 에 등재해 뒀으니 어떤 커밋 작업에서도 되살리지 말 것.
 - **백엔드 개발 서버 포트**: `9091` (uvicorn 실행 시 `--port 9091` 사용).
 - **데이터베이스**: MySQL `localhost:3306/hitessworkbench`, 접속 정보는 `HiTessWorkBenchBackEnd/app/database.py`. SQLAlchemy로 서버 시작 시 테이블 자동 생성.
