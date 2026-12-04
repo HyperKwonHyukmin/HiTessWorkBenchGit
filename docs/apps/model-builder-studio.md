@@ -26,6 +26,7 @@ Model Builder Studio는 **별개의 두 프로젝트**로 구성된다. 작업 �
    - 산출: `userConnection/<ts>_<id>_HiTessModelBuilder/<yyyyMMdd_HHmmss>/` 안에 **phase 파일**(`00_InputAudit.json`, `00_StageSummary.json`, `NN_*.json/.bdf` — 정규식 `^\d{2}_[A-Za-z]+\.(json|bdf)$`) + **최종 산출물** `<designName>.json/.bdf`.
    - output_dir 확정: 백엔드가 stdout 첫 줄 `출력 폴더: <path>`(또는 `폴더:`)를 파싱, 못 찾으면 성공/실패 모두 해당 요청의 work_dir 바로 아래 최신 `yyyyMMdd_HHmmss` 폴더로 폴백. exit **0=완료, 2=검증 Error, 1=실행/파이프라인 실패**. 실패해도 phase JSON/감사 경로를 보존해 진단을 표시하며, 실패 phase BDF는 최종 산출물로 제공하지 않는다.
    - 뷰: 스튜디오(`model-studio`)가 이 output_dir 을 **initialFolder 로 받아 phase JSON 을 일괄 자동 로드** → 3D 뷰/검증/편집.
+   - 알려진 입력 문제 안내(2026-12-04, MB 개선 순환 4단계): 성공하면 `mb_input_checks.check_final_model` 이 최종 모델 JSON 의 떠 있는 연결 그룹을 보고 `known_input_issues` 를 `result_info` 와 작업 상태에 싣는다(규칙 4개: 구조 1 m 넘음, 배관 1 m 넘음, U-bolt 없는 배관, 모델 전체 U-bolt 연결 없음). 화면은 판정 사유의 `[입력 확인]` 줄. 떠 있는 그룹 계산은 `scripts/mb_engine_regress/regress.py` 와 같아야 하고, 문구 원본은 점수판 문제 대장 notice 다(계획 `docs/plans/2026-12-04-mb-improvement-loop-plan.md` 4단계).
 
 2. **편집 적용** — `task_execute_apply_edit` (apply-edit 엔드포인트)
    - 스튜디오가 편집 결과를 output_dir 에 `*_edit.json`(intents)으로 기록.

@@ -2626,6 +2626,8 @@ const ModelBuilderWorkspace = memo(function ModelBuilderWorkspace({
         summaryPath:  data.summary_path ?? null,
         bdfPath:      data.bdf_path     ?? null,
         jsonPath:     data.json_path    ?? null,
+        // 알려진 입력 문제 안내(백엔드 mb_input_checks) — 옛 실행 기록에는 없다.
+        inputIssues:  data.known_input_issues ?? null,
       });
       // 새 모델이 나왔다 — 이전 모델로 열려 있는 Model Builder Studio 창에 경고를 띄운다.
       // (Studio 가 안 떠 있거나 같은 모델이면 main 이 무시한다.)
@@ -2695,6 +2697,7 @@ const ModelBuilderWorkspace = memo(function ModelBuilderWorkspace({
         summary_path: info.summary_path,
         bdf_path: info.bdf_path,
         json_path: info.json_path,
+        known_input_issues: info.known_input_issues ?? null,
         engine_log: rec.status === 'Success' ? null : (rec.job_message || null),
       });
       const when = rec.created_at ? new Date(rec.created_at).toLocaleString('ko-KR') : '';
@@ -3227,8 +3230,9 @@ const ModelBuilderWorkspace = memo(function ModelBuilderWorkspace({
           audit: auditData,
           review: reviewData,
           editedStage: editStatus?.has_edited ? editedStage : null,
+          inputIssues: bdfResult?.inputIssues,
         })
-  ), [isRunning, jobStatus?.status, summaryData, auditData, reviewData, editStatus?.has_edited, editedStage]);
+  ), [isRunning, jobStatus?.status, summaryData, auditData, reviewData, editStatus?.has_edited, editedStage, bdfResult?.inputIssues]);
 
   // 2단계 상태는 저장값(편집 적용 시 완료)에 판정을 겹쳐 그린다 — 판정이 바뀌면 자동으로 따라간다.
   const displaySteps = steps.map((st, i) => {

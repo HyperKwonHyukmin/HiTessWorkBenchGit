@@ -34,6 +34,7 @@ from .analysis_runner import (
 from .hull_no import engine_supports_hull_no, normalize_hull_no, suggest_hull_no_from_filename
 from .job_manager import job_status_store  # task_execute_apply_edit 가 여전히 직접 사용
 from .mb_csv_archive import archive_run_inputs
+from .mb_input_checks import check_final_model
 
 logger = logging.getLogger(__name__)
 
@@ -271,6 +272,10 @@ def task_execute_modelflow(
                     json_path = _pick_final_artifact(output_dir, "json")
                     if json_path:
                         result_data["json_path"] = json_path
+                        # 알려진 입력 문제 안내(MB 개선 순환 4단계) — 떠 있는 그룹이 CSV 쪽 원인일 때 현업에게 알린다.
+                        input_issues = check_final_model(json_path)
+                        if input_issues is not None:
+                            result_data["known_input_issues"] = input_issues
             else:
                 status_msg = "Failed"
                 engine_output += "\n[오류] 출력 폴더 라인을 stdout에서 찾을 수 없음."
@@ -320,6 +325,7 @@ def task_execute_modelflow(
             "run_nastran":  run_nastran,
             "mesh_size":    mesh_size,
             "hull_no":      resolved_hull_no,
+            "known_input_issues": result_data.get("known_input_issues"),
         },
     )
 

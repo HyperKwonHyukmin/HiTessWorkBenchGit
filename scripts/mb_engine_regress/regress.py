@@ -385,6 +385,7 @@ def model_metrics(outdir):
     m["kinkedUboltRbe"] = kinked_ubolt
 
     # 연결 그룹: 가장 큰 그룹을 주 구조로 보고 나머지를 '떠 있는 그룹'으로 분류
+    # 백엔드 현업 안내(HiTessWorkBenchBackEnd/app/services/mb_input_checks.py)가 같은 계산을 쓴다. 바꾸면 둘 다.
     groups = sorted(f["connectivity"]["groups"], key=lambda g: -g["elementCount"])
     m["groups"] = len(groups)
     fl = collections.Counter()

@@ -141,3 +141,34 @@ test('엔진 결함 받침 없이 긴 배관은 검토 필요(2026-11-23)', () =
   assert.equal(v.level, 'review');
   assert.match(v.reasons.find(x => x.code === 'long-unsupported-pipe').text, /13.1 m/);
 });
+
+test('알려진 입력 문제는 판정 사유에 안내 문구와 위치로 나온다', () => {
+  const inputIssues = [{
+    rule: 'stru_far', notice: '구조 부재 일부가 떨어져 있습니다.', count: 3,
+    samples: [{ at: [12000, -3400, 25000], gapMm: 1800, elements: 4, source: 'B12-ST3' }, { at: [1, 2, 3], gapMm: 1200, elements: 1, source: null }],
+  }];
+  const v = computeModelBuilderVerdict({
+    jobStatus: 'Success', summary: summaryOf(stage({ disconnectedGroupCount: 3 })), inputIssues,
+  });
+  assert.equal(v.level, 'review');
+  assert.deepEqual(v.reasons.map(r => r.code), ['input-stru_far', 'disconnected-groups']);
+  assert.match(v.reasons[0].text, /^\[입력 확인\] 구조 부재 일부가 떨어져 있습니다\. \(떠 있는 그룹 3곳\)/);
+  assert.match(v.reasons[0].text, /B12-ST3\(X 12,000, Y -3,400, Z 25,000, 본체에서 1\.8 m\)/);
+  assert.match(v.reasons[0].text, /외 1곳\.$/);
+});
+
+test('편집 모델에서 떠 있는 그룹이 없어지면 입력 문제 안내도 뺀다', () => {
+  const editedStage = { health: { disconnectedGroupCount: 0, unresolvedUboltCount: 0 }, diagnostics: { error: 0 } };
+  const inputIssues = [{ rule: 'pipe_no_ubolt', notice: '받침 없음', count: 1, samples: [] }];
+  const v = computeModelBuilderVerdict({
+    jobStatus: 'Success', summary: summaryOf(stage({ disconnectedGroupCount: 1 })), editedStage, inputIssues,
+  });
+  assert.equal(v.level, 'pass');
+});
+
+test('입력 문제 목록이 비었거나 없으면 사유를 더하지 않는다', () => {
+  for (const inputIssues of [[], null, undefined, [{ rule: 'x', notice: '', count: 2 }], [{ rule: 'y', notice: 'n', count: 0 }]]) {
+    const v = computeModelBuilderVerdict({ jobStatus: 'Success', summary: summaryOf(stage()), inputIssues });
+    assert.equal(v.level, 'pass');
+  }
+});

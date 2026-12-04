@@ -79,7 +79,7 @@ function lastStage(summary) {
  * @returns {{level: 'pass'|'review'|'fail'|null, title: string, reasons: {code: string, text: string}[], basis: 'original'|'edited'}}
  *   level=null 은 아직 판단할 자료가 없음(실행 전·로딩 중).
  */
-export function computeModelBuilderVerdict({ jobStatus, summary, audit, review, editedStage } = {}) {
+export function computeModelBuilderVerdict({ jobStatus, summary, audit, review, editedStage, inputIssues } = {}) {
   const basis = editedStage ? 'edited' : 'original';
 
   if (jobStatus === 'Failed' || jobStatus === 'Cancelled') {
@@ -135,6 +135,14 @@ export function computeModelBuilderVerdict({ jobStatus, summary, audit, review, 
 
   const health = editedStage?.health ?? final?.health ?? {};
   const groups = health.disconnectedGroupCount ?? 0;
+  // 알려진 입력 문제(백엔드 mb_input_checks, MB 개선 순환 4단계) — 떠 있는 그룹이 CSV 쪽 원인일 때 고칠 곳을 알린다.
+  // 원본 모델 기준이라, 편집 모델에서 떠 있는 그룹이 모두 없어졌으면 풀린 것으로 본다.
+  if (!(editedStage && groups === 0)) {
+    for (const issue of Array.isArray(inputIssues) ? inputIssues : []) {
+      if (!issue?.notice || !(issue.count > 0)) continue;
+      reasons.push({ code: `input-${issue.rule}`, text: inputIssueText(issue) });
+    }
+  }
   if (groups > 0) {
     reasons.push({
       code: 'disconnected-groups',
@@ -183,6 +191,20 @@ function equipmentCogFarIssues(final, editedStage) {
   return issues.filter(p => editedRigids.some(r => (p.sourceName
     ? r?.sourceName === p.sourceName && String(r?.remark ?? '').toUpperCase() === 'EQUIPMENT'
     : r?.id === p.rigidId)));
+}
+
+// 안내 문구 + 몇 곳인지 + 위치 예시(CSV 행 이름과 좌표). 좌표는 m 가 아니라 CSV 와 같은 mm.
+export function inputIssueText(issue) {
+  const mm = (v) => Math.round(Number(v) || 0).toLocaleString();
+  const samples = (issue.samples ?? []).slice(0, 2).map((s) => {
+    const at = Array.isArray(s.at) && s.at.length === 3 ? `X ${mm(s.at[0])}, Y ${mm(s.at[1])}, Z ${mm(s.at[2])}` : '';
+    const gap = s.gapMm != null ? `본체에서 ${(s.gapMm / 1000).toFixed(1)} m` : '';
+    const where = [at, gap].filter(Boolean).join(', ');
+    return s.source ? `${s.source}(${where})` : where;
+  }).filter(Boolean);
+  const more = issue.count > samples.length && samples.length > 0 ? ` 외 ${(issue.count - samples.length).toLocaleString()}곳` : '';
+  const loc = samples.length ? ` 위치: ${samples.join(', ')}${more}.` : '';
+  return `[입력 확인] ${issue.notice} (떠 있는 그룹 ${issue.count.toLocaleString()}곳)${loc}`;
 }
 
 function stageLabel(stage) {

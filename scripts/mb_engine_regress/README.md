@@ -28,10 +28,11 @@ python -X utf8 regress.py remeasure --label base_v0
 
 ## 시험 자료 늘리기 — 주 1회 (`corpus.py`, 2026-11-23)
 
-145 에 쌓이는 새 CSV 중 **처음 보는 묶음만** 돌리고 사람이 볼 후보를 고른다. 전달은 수동 복사(사용자 결정 A안).
+145 에 쌓이는 새 CSV 중 **처음 보는 묶음만** 돌리고 사람이 볼 후보를 고른다.
+**2026-12-04 사용자 결정**: 145 가 보관 폴더를 UnLock 공유 `\\storage.hpc.hd.com\a476854\...\UnLock\MB_CSV` 로 통째로 넘기고, 70 은 점수판 **'새 CSV 수집' 탭**(절차도 1~7단계)의 버튼으로 그 폴더를 바로 읽는다(복사 없음). 2단계 명령(`collect_mb_csv.py` → `robocopy DataStorage\ModelBuilderCsv <UnLock\MB_CSV> /E`)은 탭에서 복사한다. 버튼 1 = `ingest --dry-run`(세기만), 버튼 2 = `triage --ingest`(말뭉치와 대장이 바뀜). 원본 경로와 마지막 결과는 `scoreboard/collect.json`, 실행 기록은 `D:\mb-engine-regress\_collect\`. 아래 손 절차도 그대로 쓸 수 있다. 수집 결과를 문제 대장, 전체 회귀, 현업 안내로 잇는 다음 설계는 `docs/plans/2026-12-04-mb-improvement-loop-plan.md`.
 
-1. 사용자: 145 `HiTessWorkBenchBackEnd\DataStorage\ModelBuilderCsv` 폴더를 통째로 70 에 복사한다(13 MB 안팎).
-2. `python -X utf8 corpus.py triage --ingest <복사한 폴더>`
+1. 사용자: 145 `HiTessWorkBenchBackEnd\DataStorage\ModelBuilderCsv` 폴더를 통째로 넘긴다(위 UnLock 공유, 또는 70 의 E:, D: — C: 에 두면 DRM 이 감쌀 수 있다).
+2. `python -X utf8 corpus.py triage --ingest <그 폴더>`
    - ingest: manifest 를 따라 내용 해시가 새 CSV 만 `E:\HiTESS\ModelBuilderCsv` 에 더한다. 저장 규칙은 백엔드 `mb_csv_archive.archive_csv` 를 그대로 불러 쓴다(145 와 같은 규칙). 여러 번 돌려도 안전하다. 먼저 세기만 하려면 `ingest <폴더> --dry-run`.
    - 대장 `corpus_ledger.json` 에 없는 묶음 ID 만 `regress.py run --only` 로 돌린다(결과 `D:\mb-engine-regress\triage_<날짜>\`).
    - 보고서 `triage.md`: **처음 보는 지문**(미달 사유, 엔진 진단 코드, 제외와 오류 사유, 떠 있는 그룹 분류, 행 종류, 단면 계열, 배관 재질 중 대장에 없던 것)과 **고쳐 다시 올린 판**의 행 비교.
@@ -44,6 +45,9 @@ python -X utf8 regress.py remeasure --label base_v0
 | `corpus.py variants [--all]` | 고쳐 다시 올린 판끼리 행 비교(기본 = `new` 묶음이 뒤 판인 것만) |
 | `corpus.py check <label>` | 대장의 `expected` 와 판정이 다른 묶음. 엔진을 고친 뒤 `compare` 와 함께 본다 |
 | `corpus.py styles [--k 10]` | 계열과 모양새를 전체 자료로 다시 만든다 → `styles.json`(git), 대장의 `family`, `style`, 보고서 `D:\mb-engine-regress\styles_<날짜>.md` |
+| `corpus.py problems init [--force]` | 문제 대장(`problems.json`)을 대장 지문으로 처음 채우고 진행 기록(`history.jsonl`) 첫 줄을 만든다(개선 순환 1단계, 2026-12-04). 이후 triage 가 끝날 때마다 자동 갱신 |
+| `corpus.py problems full <label>` | 전체 회귀 결과로 문제마다 '지금 가진 묶음'을 다시 센다(0 이면 고쳐짐, 고쳐졌던 것이 다시 나오면 다시 나옴) |
+| `corpus.py full [--no-nastran]` | 엔진을 고친 뒤 전체 회귀 → 직전 전체 회귀와 비교(통과에서 미달, 지표가 나빠진 묶음) → 문제 대장과 진행 기록. 점수판 수집 탭 [전체 회귀] 버튼과 같다(개선 순환 2단계) |
 | `corpus.py focus` | 집중 묶음 ID 목록(모양새마다 대표 1~2개 + `focusExtra`) |
 
 ### 모양새 분류와 집중 묶음 (2026-11-26, 사용자 요청)
