@@ -127,6 +127,19 @@
 
 ---
 
+## 하중분산판 Sustained 허용하중 오류 수정 (2026-12-07, 엔진)
+
+Hi-TESS 게시판 요청(12-07): LC0(Sustained) 하중분산판 허용하중이 Temporary 와 같게 나옴.
+
+- 원인: 엔진 `LoadDistributionChecker.Run()` 이 허용하중 표를 subcase 번호(키 0 = Sustained, 1 = Temporary)로 찾았다. Sustained 인 subcase 1 이 키 1(Temporary)을 받아, Sustained 값(BF-03 207, BF-02 232, BF-06 280 kN)은 한 번도 쓰이지 않았다. 판넬 종류 고르기(BF-03 → BF-02 → BF-06 → Fail)도 Temporary 기준이었다.
+- 수정: 조건(Sustained 여부)으로 값을 고른다. 'subcase 1 = Sustained' 규칙은 그대로.
+- 확인: 3321_2tk_moving_04 로 옛 exe 와 A/B — LC0 허용값만 207000/232000/280000 으로 바뀌고 부재평가, SideSupport 는 같음. 이 모델은 반력이 모두 207 kN 미만이라 판넬 종류는 그대로였다. 반력이 207 kN 을 넘는 모델(요청 글의 3635)은 LC0 판넬이 BF-02, BF-06 또는 Fail 로 바뀔 수 있다.
+- 영향: 이미 저장된 결과(My Projects)는 옛 JSON 그대로라 다시 해석해야 바뀐다. `TrussModuleAssessment`(stacking) 도 같은 파일을 링크로 쓰므로 다음 빌드부터 같은 규칙이 된다.
+- 배포: InHouse `TrussAssessment/TrussAssessment.exe` 교체(git 밖), 145 수동 교체. 백엔드 재시작 필요 없음.
+- 확인 안 된 것: DUMMY SUBCASE 1 이 있는 모델은 subcase 1 이 빠져 Sustained 케이스가 하나도 없게 된다. 그때 어느 케이스가 Sustained 인지는 정해지지 않았다.
+
+---
+
 ## 오류 유형
 
 | 오류 종류 | 예시 메시지 | 원인 | 대응 |
