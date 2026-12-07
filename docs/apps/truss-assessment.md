@@ -135,8 +135,9 @@ Hi-TESS 게시판 요청(12-07): LC0(Sustained) 하중분산판 허용하중이 
 - 수정: 조건(Sustained 여부)으로 값을 고른다. 'subcase 1 = Sustained' 규칙은 그대로.
 - 확인: 3321_2tk_moving_04 로 옛 exe 와 A/B — LC0 허용값만 207000/232000/280000 으로 바뀌고 부재평가, SideSupport 는 같음. 이 모델은 반력이 모두 207 kN 미만이라 판넬 종류는 그대로였다. 반력이 207 kN 을 넘는 모델(요청 글의 3635)은 LC0 판넬이 BF-02, BF-06 또는 Fail 로 바뀔 수 있다.
 - 영향: 이미 저장된 결과(My Projects)는 옛 JSON 그대로라 다시 해석해야 바뀐다. `TrussModuleAssessment`(stacking) 도 같은 파일을 링크로 쓰므로 다음 빌드부터 같은 규칙이 된다.
-- 배포: InHouse `TrussAssessment/TrussAssessment.exe` 교체(git 밖), 145 수동 교체. 백엔드 재시작 필요 없음.
-- 확인 안 된 것: DUMMY SUBCASE 1 이 있는 모델은 subcase 1 이 빠져 Sustained 케이스가 하나도 없게 된다. 그때 어느 케이스가 Sustained 인지는 정해지지 않았다.
+- 배포: InHouse `TrussAssessment/TrussAssessment.exe` 교체(git 밖, exe 하나만, 백엔드 재시작 필요 없음). 70 은 12-07 교체(옛 exe = `TrussAssessment.exe.bak-20261207`, 새 sha256 `a75b9574…`), 145 도 12-07 사용자가 교체하고 요청 글 모델(`3635_2tk_261207.bdf`, SUBCASE 1 = loadstep1)로 확인.
+- 회신과 안내: 게시판 회신은 사용자가 달았다. 업데이트 안내 `/updates/2026-12-07-truss-sustained-panel-allow`(`ded3273`, 그림 = 요청 글 캡처, Update History 연결). 145 ⟳ Update 뒤 요청 글에 안내 연결이 남았다.
+- **정하지 않은 것(사용자 결정 대기)**: DUMMY SUBCASE 1 이 있는 모델은 subcase 1 이 빠져 모든 케이스가 Temporary 로 판정된다. 예: 70 `userConnection/20261203_150100_A476854_TrussAssessment/8276NO1Tank-LV2` = SUBCASE 1 DUMMY, SUBCASE 2 `SUBTITLE = ALL`(LC0), 3~7 `SUBCASE.1~5`. 추천안은 'DUMMY 를 뺀 첫 케이스(LC0) = Sustained'(요청 글도 'Sustain 케이스(LC0)' 라고 씀, DUMMY 없는 모델은 결과가 같음). 정해지면 엔진 `LoadDistributionChecker` 를 고치고 8276 모델로 LC0 만 바뀌는지 A/B, 안내 points 의 'SUBCASE 1' 문장도 고친다.
 
 ---
 
