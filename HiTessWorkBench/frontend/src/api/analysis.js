@@ -143,9 +143,10 @@ export const buildLugGeometry = (form, values, code = 'lug') =>
     { headers: getAuthHeaders() });
 
 /** DrawingToAnalysis — 고친 치수로 해석 실행(서버: 치수 → 설계 JSON → 메시·BDF·수계산) */
-export const runDrawingBookParams = (pdfPage, { employeeId, values, meshSize = 10.0, cases = null }) =>
+export const runDrawingBookParams = (pdfPage, { employeeId, values, meshSize = 10.0, cases = null, safetyFactor = null }) =>
   axios.post(`${API_BASE_URL}/api/analysis/drawing-to-analysis/book/${encodeURIComponent(pdfPage)}/run-params`,
-    { employee_id: employeeId, values, mesh_size: meshSize, source: 'Workbench-BookParams', ...(cases ? { cases } : {}) },
+    { employee_id: employeeId, values, mesh_size: meshSize, source: 'Workbench-BookParams', ...(cases ? { cases } : {}),
+      ...(safetyFactor != null ? { safety_factor: safetyFactor } : {}) },
     { headers: getAuthHeaders() });
 
 /** DrawingToAnalysis — 카탈로그 PDF 목록 조회 */

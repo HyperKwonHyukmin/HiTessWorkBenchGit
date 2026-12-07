@@ -769,25 +769,91 @@ export const DEFAULT_CHECK_STEPS = ['displacement', 'accel', 'manifold'];
 const DEFAULT_CHECK_KEY = /^(d:|accelPositions:|accelLoads:|manifold:)/;
 export const isDefaultCheckKey = (key) => DEFAULT_CHECK_KEY.test(String(key ?? ''));
 const filledValue = (v) => String(v ?? '').trim() !== '';
-/** 단계의 '기본값 그대로' 칸 수(값이 있고 출처가 없는 칸). 화면 표와 같은 칸을 센다. */
-export function defaultCellCount(input, stepId) {
-  const keys = [];
-  const push = (key, v) => { if (filledValue(v)) keys.push(key); };
+/** 단계의 '기본값 그대로' 칸 목록 [{ key, label }] (값이 있고 출처가 없는 칸). 화면 표와 같은 칸을 센다. */
+export function defaultCells(input, stepId) {
+  const cells = [];
+  const push = (key, v, label) => { if (filledValue(v) && !sourceOf(input, key)) cells.push({ key, label }); };
   if (stepId === 'displacement') {
-    Object.entries(input.displacement || {}).forEach(([k, v]) => push(srcKey.disp(k), v));
+    const name = Object.fromEntries(DISPLACEMENT_ROWS.map(r => [r.key, [r.position, r.condition, r.state].filter(Boolean).join(' ')]));
+    Object.entries(input.displacement || {}).forEach(([k, v]) => push(srcKey.disp(k), v, name[k] || k));
   } else if (stepId === 'accel') {
-    (input.accelPositions || []).forEach(p => ['discipline', 'x', 'y', 'z'].forEach(f => push(srcKey.row('accelPositions', p.uid, f), p[f])));
-    (input.accelLoads || []).forEach(a => ['positionUid', 'loadCondition', 'lines', 'x', 'y', 'z'].forEach(f => push(srcKey.row('accelLoads', a.uid, f), a[f])));
+    const AX = { x: 'X', y: 'Y', z: 'Z' };
+    (input.accelPositions || []).forEach(p => ['discipline', 'x', 'y', 'z'].forEach(f => push(srcKey.row('accelPositions', p.uid, f), p[f],
+      `위치 ${p.discipline || '(이름 없음)'} ${f === 'discipline' ? '이름' : AX[f]}`)));
+    (input.accelLoads || []).forEach(a => {
+      const pos = (input.accelPositions || []).find(p => p.uid === a.positionUid)?.discipline || '(위치 없음)';
+      const row = `${pos} ${a.loadCondition || ''}`.trim();
+      const FIELD = { positionUid: 'Discipline', loadCondition: 'Load condition', lines: 'Lines', x: 'X', y: 'Y', z: 'Z' };
+      ['positionUid', 'loadCondition', 'lines', 'x', 'y', 'z'].forEach(f => push(srcKey.row('accelLoads', a.uid, f), a[f], `하중 ${row} ${FIELD[f]}`));
+    });
   } else if (stepId === 'manifold') {
-    (input.manifold || []).forEach(m => ['lineUid', 'size'].forEach(f => push(srcKey.row('manifold', m.uid, f), m[f])));
+    (input.manifold || []).forEach((m, i) => ['lineUid', 'size'].forEach(f => push(srcKey.row('manifold', m.uid, f), m[f], `${i + 1}번째 줄 ${f === 'size' ? 'Pipe size' : 'System'}`)));
   }
-  return keys.filter(k => !sourceOf(input, k)).length;
+  return cells;
+}
+/** 단계의 '기본값 그대로' 칸 수 */
+export const defaultCellCount = (input, stepId) => defaultCells(input, stepId).length;
+
+/**
+ * 노란 칸이 왜 노란지(2026-12-04 사용자 지시 '노란칸으로 나오는 이유 적어줘'). 반환 [{ key, label, reason }].
+ * plan = planCiiGlobals 결과(없으면 CII 가 없는 것으로 본다).
+ */
+export function defaultCellReasons(input, stepId, plan) {
+  const rows = plan?.rows || [];
+  const noCii = !rows.length;
+  const hasComp = (input.lines || []).some(isCompRm);
+  const compRow = rows.find(r => r.comp);
+  const NO_CII = 'CII 를 올리지 않아(또는 짝지은 CII 가 없어) 견본값(3441 보고서)이 그대로입니다.';
+  const compReason = (what) => (!hasComp
+    ? `Scope 에 COMP.RM Line 이 없어 Compressor Room ${what}을 CII 에서 읽지 못했습니다(견본값). COMP.RM 결과 엑셀을 올리면 COMP CII 와 짝지어 채웁니다.`
+    : !compRow ? `COMP.RM Line 에 짝지은 CII 가 없어 Compressor Room ${what}이 견본값입니다.`
+      : `COMP.RM CII 에서 Compressor Room ${what}을 정하지 못했습니다(아래 'CII 에서 읽은 값'의 확인할 점).`);
+  const tdReason = (what, cond) => {
+    const groups = new Set(rows.filter(r => !r.comp && (what === '선체 휨' ? r.dispCond : r.accelCond)).map(r => (what === '선체 휨' ? r.dispCond : r.accelCond)));
+    if (cond === 'terminal' && groups.size === 1 && groups.has('sea')) return `CII 의 ${what} 값이 한 가지뿐이라 Sea-going 으로 넣었고, Terminal 줄은 정할 값이 없어 견본값입니다.`;
+    return `CII 에서 이 줄의 ${what} 값을 정하지 못했습니다(값이 갈렸거나 읽지 못함, 아래 'CII 에서 읽은 값'의 확인할 점).`;
+  };
+  return defaultCells(input, stepId).map(({ key, label }) => {
+    let reason = '';
+    if (stepId === 'displacement') {
+      const k = key.slice(2);
+      if (k.startsWith('cr')) reason = noCii && hasComp ? NO_CII : compReason('선체 휨');
+      else if (noCii) reason = NO_CII;
+      else if (k === 'sun' || k === 'cold') reason = 'CII 의 Vector 3, 4(Sun, Cold) 값이 없거나 Line 마다 달라 견본값입니다.';
+      else reason = tdReason('선체 휨', k.startsWith('tdTerm') ? 'terminal' : 'sea');
+    } else if (stepId === 'accel') {
+      const [list, uid, f] = key.split(':');
+      if (list === 'accelPositions') reason = '위치 좌표와 이름은 CII 에 없는 값이라 보고서 견본값입니다. 이 호선의 위치로 확인하세요.';
+      else if (!['x', 'y', 'z'].includes(f)) reason = '줄 이름(Discipline, Load condition, Lines)은 보고서 표 글자 견본입니다. 이 호선과 같으면 그대로 두세요.';
+      else {
+        const a = (input.accelLoads || []).find(r => r.uid === uid);
+        const pos = (input.accelPositions || []).find(p => p.uid === a?.positionUid)?.discipline || '';
+        const terminal = /terminal|harbou?r/i.test(a?.loadCondition || '');
+        if (/comp/i.test(pos) && !terminal) reason = noCii && hasComp ? NO_CII : compReason('가속도');
+        else if (noCii) reason = NO_CII;
+        else reason = tdReason('가속도', terminal ? 'terminal' : 'sea');
+      }
+    } else if (stepId === 'manifold') {
+      reason = 'Manifold 하중 줄은 견본 기본값(TD01, TD02 400A)입니다. 이 호선의 Manifold 배관과 크기로 확인하세요.';
+    }
+    return { key, label, reason };
+  });
 }
 
-/** 출처 개수 { user, cii } — 범례에 보인다 */
-export function sourceCounts(input) {
+// 단계마다 그 단계 칸만 센다(범례가 모든 단계의 합계를 보여 헷갈리던 것, 2026-12-04)
+const STEP_SOURCE_KEY = {
+  scope: /^lines:[^:]+:(lineNo|pipeLine)$/,
+  process: /^(p:|notes$)/,
+  displacement: /^d:/,
+  accel: /^accel(Positions|Loads):/,
+  manifold: /^manifold:/,
+  docinfo: /^(doc:|lines:[^:]+:(material|wallThickness)$)/,
+};
+/** 출처 개수 { user, cii } — 범례에 보인다. stepId 를 주면 그 단계 칸만. */
+export function sourceCounts(input, stepId) {
   const c = { user: 0, cii: 0 };
-  Object.values(input?.sources || {}).forEach(v => { if (v in c) c[v] += 1; });
+  const re = stepId ? STEP_SOURCE_KEY[stepId] : null;
+  Object.entries(input?.sources || {}).forEach(([k, v]) => { if (v in c && (!re || re.test(k))) c[v] += 1; });
   return c;
 }
 
@@ -832,6 +898,144 @@ export function applyCiiInputs(input, lineUid, inputs) {
   if (Object.keys(linePatch).length) next = { ...next, lines: next.lines.map(l => (l.uid === lineUid ? { ...l, ...linePatch } : l)) };
   next = markSources(next, marks.filter(k => sourceOf(next, k) !== 'cii'), 'cii');
   return { input: changed.length || next.sources !== input.sources ? next : input, changed };
+}
+
+// ── CII 의 선체 휨(강제 변위)과 가속도(UNIFORM) → Displacement, Acceleration 표 (2026-12-04, 사용자 결정 A) ──
+// 두 표는 Line 마다가 아니라 조건마다 한 줄이다. 조건 나누기 = COMP.RM 을 뺀 Line 의 값 묶음이 둘이면 큰 쪽 Sea-going,
+// 작은 쪽 Terminal, 하나면 Sea-going. COMP.RM 은 Compressor Room 줄. 묶음이 셋 이상이거나 같은 줄에 다른 값이 오면 채우지 않고 알린다.
+// 서버 값 = services/psa_cii.py _hull_deflection, _uniform_accel (cii_inputs 의 hull, accel).
+const fix2 = (n) => (Math.abs(n) < 0.005 ? 0 : Number(n)).toFixed(2);
+const fixG = (n) => String(Math.round(Number(n) * 10000) / 10000);
+export const CII_COND_LABEL = { sea: 'Sea-going', terminal: 'Terminal', comp: 'Compressor Room' };
+
+/** 값 묶음 → { 조건: [항목] }. items = [{ key, size, ... }] (COMP.RM 아닌 것만). 묶음이 셋 이상이면 conflict. */
+function splitSeaTerminal(items) {
+  const groups = new Map();
+  items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
+  const list = [...groups.values()].sort((a, b) => b[0].size - a[0].size);
+  if (list.length > 2) return { conflict: list };
+  return { sea: list[0] || [], terminal: list[1] || [] };
+}
+
+/**
+ * 짝지은 CII 의 hull, accel 을 모아 표에 넣을 값을 정한다(입력은 바꾸지 않음 — 화면 설명 표와 applyCiiGlobals 가 쓴다).
+ * 반환 { rows: Line 마다 [{ lineUid, lineNo, file, comp, hull, accel, notes, dispCond, accelCond }],
+ *        disp: { 칸 키: 값 }, accel: [{ uid, x, y, z, cond }], notes: [] }
+ */
+export function planCiiGlobals(input, match) {
+  const rows = [];
+  (input?.lines || []).forEach(l => {
+    const m = ciiForLine(l, match);
+    const c = m.file && (match?.ciis || []).find(x => x.file === m.file);
+    const inp = c?.inputs;
+    if (!inp || (!inp.hull && !inp.accel)) return;
+    rows.push({ lineUid: l.uid, lineNo: l.lineNo, file: c.file, comp: isCompRm(l), hull: inp.hull || null, accel: inp.accel || null,
+      notes: (inp.notes || []).filter(n => /선체 휨|가속도/.test(n)), dispCond: '', accelCond: '' });
+  });
+  const notes = [];
+  const disp = {};
+  const accel = [];
+  const names = (list) => list.map(r => r.lineNo).join(', ');
+
+  // 선체 휨 Hogging, Sagging
+  const hullKey = (r) => `${fix2(r.hull.hog)}|${fix2(r.hull.sag)}`;
+  const tdHull = rows.filter(r => !r.comp && r.hull).map(r => ({ row: r, key: hullKey(r), size: Math.abs(r.hull.hog) + Math.abs(r.hull.sag) }));
+  const split = splitSeaTerminal(tdHull);
+  if (split.conflict) {
+    notes.push(`선체 휨 값이 ${split.conflict.length}가지라 Trunk Deck 줄은 채우지 않음(${split.conflict.map(g => `${g[0].key.replace('|', ' / ')}: ${names(g.map(x => x.row))}`).join('; ')})`);
+  } else {
+    [['sea', 'tdSeaHog', 'tdSeaSag'], ['terminal', 'tdTermHog', 'tdTermSag']].forEach(([cond, hk, sk]) => {
+      const g = split[cond];
+      if (!g.length) return;
+      g.forEach(x => { x.row.dispCond = cond; });
+      disp[hk] = fix2(g[0].row.hull.hog);
+      disp[sk] = fix2(g[0].row.hull.sag);
+    });
+  }
+  const compHull = rows.filter(r => r.comp && r.hull);
+  const compKeys = [...new Set(compHull.map(hullKey))];
+  if (compKeys.length === 1) {
+    compHull.forEach(r => { r.dispCond = 'comp'; });
+    disp.crSeaHog = fix2(compHull[0].hull.hog);
+    disp.crSeaSag = fix2(compHull[0].hull.sag);
+  } else if (compKeys.length > 1) notes.push(`Compressor Room 선체 휨 값이 여러 가지라 채우지 않음(${compKeys.join(', ')})`);
+  // Sun, Cold — Trunk Deck 만(Compressor Room CII 에는 없음)
+  const sunRows = rows.filter(r => !r.comp && r.hull && r.hull.sun != null);
+  const sunKeys = [...new Set(sunRows.map(r => `${fix2(r.hull.sun)} / ${fix2(r.hull.cold)}`))];
+  if (sunKeys.length === 1) {
+    disp.sun = fix2(sunRows[0].hull.sun);
+    disp.cold = fix2(sunRows[0].hull.cold);
+  } else if (sunKeys.length > 1) notes.push(`Sun, Cold 값이 여러 가지라 채우지 않음(${sunKeys.join(', ')})`);
+
+  // 가속도 — 표의 하중 줄을 위치 이름(Compressor 포함 여부)과 Load condition(Terminal, Harbour 포함 여부)으로 찾는다
+  const posName = (a) => (input.accelPositions || []).find(p => p.uid === a.positionUid)?.discipline || '';
+  const isCompLoad = (a) => /comp/i.test(posName(a));
+  const isTermLoad = (a) => /terminal|harbou?r/i.test(a.loadCondition || '');
+  const target = (cond) => (input.accelLoads || []).find(a => (cond === 'comp' ? isCompLoad(a) && !isTermLoad(a)
+    : !isCompLoad(a) && (cond === 'terminal') === isTermLoad(a)));
+  const putAccel = (cond, g) => {
+    const row = target(cond);
+    if (!row) { notes.push(`가속도 ${CII_COND_LABEL[cond]} 줄이 표에 없어 넣지 못함(${names(g)})`); return; }
+    g.forEach(r => { r.accelCond = cond; });
+    const a = g[0].accel;
+    accel.push({ uid: row.uid, cond, x: fixG(a.x), y: fixG(a.y), z: fixG(a.z) });
+  };
+  const accKey = (r) => [r.accel.x, r.accel.y, r.accel.z].map(fixG).join(' / ');
+  const tdAcc = rows.filter(r => !r.comp && r.accel).map(r => ({ row: r, key: accKey(r), size: Math.abs(r.accel.x) + Math.abs(r.accel.y) + Math.abs(r.accel.z) }));
+  const accSplit = splitSeaTerminal(tdAcc);
+  if (accSplit.conflict) {
+    notes.push(`가속도 값이 ${accSplit.conflict.length}가지라 Trunk Deck 줄은 채우지 않음(${accSplit.conflict.map(g => `${g[0].key}: ${names(g.map(x => x.row))}`).join('; ')})`);
+  } else {
+    ['sea', 'terminal'].forEach(cond => { if (accSplit[cond].length) putAccel(cond, accSplit[cond].map(x => x.row)); });
+  }
+  const compAcc = rows.filter(r => r.comp && r.accel);
+  const compAccKeys = [...new Set(compAcc.map(accKey))];
+  if (compAccKeys.length === 1) putAccel('comp', compAcc);
+  else if (compAccKeys.length > 1) notes.push(`Compressor Room 가속도 값이 여러 가지라 채우지 않음(${compAccKeys.join(', ')})`);
+  // 선체 휨과 가속도가 한 Line 을 서로 다른 조건으로 나누면 알린다(어느 한쪽 CII 입력이 다를 수 있음)
+  rows.filter(r => r.dispCond && r.accelCond && r.dispCond !== r.accelCond)
+    .forEach(r => notes.push(`${r.lineNo}: 선체 휨은 ${CII_COND_LABEL[r.dispCond]}, 가속도는 ${CII_COND_LABEL[r.accelCond]} 값`));
+  return { rows, disp, accel, notes };
+}
+
+/** planCiiGlobals 의 값을 표에 넣는다. 사용자가 고친 칸(파랑)은 두고, 넣은 칸은 출처 'cii'(초록).
+ * 반환 { input, changed: { disp: n, accel: n, stale?: 초록을 뗀 옛 CII 칸 수 } } */
+export function applyCiiGlobals(input, plan) {
+  let next = input;
+  const marks = [];
+  const changed = { disp: 0, accel: 0 };
+  const dispPatch = {};
+  Object.entries(plan?.disp || {}).forEach(([k, v]) => {
+    const key = srcKey.disp(k);
+    if (sourceOf(next, key) === 'user') return;
+    if (String(next.displacement?.[k] ?? '') !== v) { dispPatch[k] = v; changed.disp += 1; }
+    marks.push(key);
+  });
+  if (Object.keys(dispPatch).length) next = { ...next, displacement: { ...next.displacement, ...dispPatch } };
+  const loadPatch = {};
+  (plan?.accel || []).forEach(a => {
+    const row = next.accelLoads.find(r => r.uid === a.uid);
+    if (!row) return;
+    ['x', 'y', 'z'].forEach(f => {
+      const key = srcKey.row('accelLoads', a.uid, f);
+      if (sourceOf(next, key) === 'user') return;
+      if (String(row[f] ?? '') !== a[f]) { loadPatch[a.uid] = { ...(loadPatch[a.uid] || {}), [f]: a[f] }; changed.accel += 1; }
+      marks.push(key);
+    });
+  });
+  if (Object.keys(loadPatch).length) next = { ...next, accelLoads: next.accelLoads.map(r => (loadPatch[r.uid] ? { ...r, ...loadPatch[r.uid] } : r)) };
+  next = markSources(next, marks.filter(k => sourceOf(next, k) !== 'cii'), 'cii');
+  // 이번 계획에 없는 옛 CII 칸(묶음이 줄었거나 값이 갈려 채우지 않게 됨)은 초록을 떼어 '기본값 그대로'(노랑)로 — 값은 두고 확인을 받는다
+  const planned = new Set(marks);
+  const stale = Object.entries(next.sources || {})
+    .filter(([k, v]) => v === 'cii' && !planned.has(k) && /^(d:|accelLoads:[^:]+:[xyz]$)/.test(k)).map(([k]) => k);
+  if (stale.length) {
+    const sources = { ...next.sources };
+    stale.forEach(k => { delete sources[k]; });
+    next = { ...next, sources };
+    changed.stale = stale.length;
+  }
+  return { input: next, changed };
 }
 
 /** CII 짝짓기 응답이 지금 작업 폴더 것일 때만 돌려준다(아니면 null).

@@ -233,7 +233,7 @@ def test_hand_params_items_build_and_match_drawing_mass():
     codes = sorted(i["aliases"][0] for i in items)
     assert {"T-5", "T-10", "T-15", "T-20", "T-30", "T-40", "T-50", "A-15", "A-20", "A-30", "A-40", "A-50",
             "B-5", "B-10", "B-15", "B-20", "B-25", "D-2", "D-5", "D-8", "D-16",
-            "D-25-25R", "D-35-55R", "D-50-55R", "D-75-55R", "TD-30", "TD-40", "TD-50"} <= set(codes)
+            "D-25-25R", "D-35-55R", "D-50-55R", "D-75-55R", "TD-30", "TD-40", "TD-50", "E-5"} <= set(codes)
     for code in codes:
         pf = lug_params.load_params(code)
         assert pf["source"] == "hand", code
@@ -269,6 +269,31 @@ def test_td_type_load_hole_switch():
     for bad in (3, 1.5):
         with pytest.raises(ValueError):
             lug_params.build(pf["form"], dict(pf["values"], load_hole=bad), "TD-40")
+
+
+def test_e_type_square_plate():
+    """E형(E-5)은 네모 판 한 장, 네 모서리 R. 구멍이 둥근 모서리 밖으로 나가면 이유를 낸다(2026-12-03)."""
+    pf = lug_params.load_params("E-5")
+    assert pf and pf["form"] == "e_type_lug"
+    design, _ = lug_params.build(pf["form"], pf["values"], "E-5")
+    main = design["plates"][0]
+    assert sum(1 for s in main["outline"]["segments"] if "arc" in s) == 4
+    assert design["pin"]["center"] == [80.0, 0, 80.0]
+    assert [b["plate"] for b in design["boundary"]] == ["main"]
+    for bad in ({"pin_height": 20}, {"corner_R": 80}, {"pin_d": 50}):
+        with pytest.raises(ValueError):
+            lug_params.build(pf["form"], dict(pf["values"], **bad), "E-5")
+
+
+def test_a_type_rejects_bracket_gaps():
+    """A형도 D형 소형과 같은 브래킷 검사(두께 0 이하, 따낸 원호가 경사 변을 뚫음)를 하고, 핀 지름은 모든 형식에서 0 < 핀 < 구멍(2026-12-03)."""
+    pf = lug_params.load_params("A-30")
+    assert pf
+    v = pf["values"]
+    for bad in ({"bracket_t": 0}, {"scallop_R": 189, "scallop_foot": 0, "bracket_top": 0, "bracket_foot": 0},
+                {"pin_d": v["hole_d"]}, {"pin_d": 0}):
+        with pytest.raises(ValueError):
+            lug_params.build(pf["form"], dict(v, **bad), "A-30")
 
 
 def test_t_type_downward_case_allowed(db_session, tmp_path, monkeypatch):
@@ -352,3 +377,65 @@ def test_wall_fix_detection_reads_help_marker(monkeypatch, tmp_path):
         assert svc.design_needs_new_engine(lug_params.build(pf["form"], pf["values"], code)[0]), code
     pf = lug_params.load_params("D-16")
     assert not svc.design_needs_new_engine(lug_params.build(pf["form"], pf["values"], "D-16")[0])  # 브래킷이 있어 옛 엔진도 됨
+
+
+# ---- 판정 안전율 (2026-12-04 사용자 결정: Mild Steel fy / 안전율, 사용자가 바꾸면 허용응력이 바뀜) ----
+
+def test_lug_criteria_from_safety_factor():
+    from app.services.drawing_to_analysis_service import criteria_safety_factor, lug_criteria
+    c = lug_criteria(1.67)
+    assert c["tension"] == pytest.approx(1 / 1.67, rel=1e-5) and c["von_mises"] == c["tension"]
+    assert c["shear"] == pytest.approx(c["tension"] / 3 ** 0.5, rel=1e-5) and c["weld"] == c["shear"]
+    assert c["bearing"] == pytest.approx(1.5 / 1.67, rel=1e-5)  # 0.9 fy — AISC ASD 와 같은 값
+    assert set(c) == {"name", "tension", "von_mises", "shear", "weld", "bearing"}  # 엔진 스키마가 받는 칸만
+    assert criteria_safety_factor(c) == pytest.approx(1.67)
+    assert criteria_safety_factor({"name": "임시 기본값 (D4 미정)", "tension": 0.6}) is None
+    with pytest.raises(ValueError, match="안전율"):
+        lug_criteria(0.9)
+
+
+def test_run_params_puts_safety_factor_criteria(db_session, tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(analysis, "make_work_dir", lambda emp, prog: (str(work), "20261204_110000"))
+    monkeypatch.setattr(analysis, "submit_analysis_job", lambda *a, **k: "job-sf")
+    monkeypatch.setattr(drawing_book, "extract_page_pdf", lambda page, dst: None)
+    pf = lug_params.load_params("D-50")
+    url = f"/api/analysis/drawing-to-analysis/book/{_page('D-50')}/run-params"
+    c = _client(db_session)
+    r = c.post(url, json={"employee_id": "OWNER01", "values": pf["values"]})
+    assert r.status_code == 200, r.text
+    design = json.loads((work / "lug_design.json").read_text(encoding="utf-8"))
+    assert design["criteria"]["name"] == "허용응력 fy/안전율 1.67"   # 안 보내면 기본값
+    r = c.post(url, json={"employee_id": "OWNER01", "values": pf["values"], "safety_factor": 2})
+    assert r.status_code == 200, r.text
+    design = json.loads((work / "lug_design.json").read_text(encoding="utf-8"))
+    assert design["criteria"]["von_mises"] == pytest.approx(0.5)
+    assert c.post(url, json={"employee_id": "OWNER01", "values": pf["values"], "safety_factor": 0.5}).status_code == 422
+
+
+def test_summary_gives_fe_allowable_only_for_safety_factor_criteria(tmp_path):
+    from app.services.drawing_to_analysis_service import lug_criteria, lugshell_summary
+    pf = lug_params.load_params("D-50")
+    design, _ = lug_params.build(pf["form"], pf["values"], "D-50")
+    p = tmp_path / "lug_design.json"
+    p.write_text(json.dumps(design), encoding="utf-8")
+    assert "criteria" not in lugshell_summary(str(p), None)          # 엔진 임시 기준 → 화면은 '임시 기준'
+    p.write_text(json.dumps(dict(design, criteria=lug_criteria(1.5))), encoding="utf-8")
+    s = lugshell_summary(str(p), None)["criteria"]
+    assert s["safety_factor"] == pytest.approx(1.5) and s["fy"] == 235
+    assert s["allow_vm"] == pytest.approx(156.7, abs=0.1)
+
+
+def test_redo_criteria_change_is_recorded_in_review():
+    """다시 만들기에서 판정 기준이 바뀌면(임시 → 안전율, 안전율 변경) review 와 고친 기록에 남는다 — 같으면 남기지 않는다."""
+    from app.services.drawing_to_analysis_service import lug_criteria, set_lug_criteria
+    d = {"criteria": {"name": "임시 기본값 (D4 미정)", "tension": 0.6}, "review": []}
+    ch = set_lug_criteria(d, None)                       # 엔진 임시 기준 → 기본 안전율
+    assert ch == {"item": "criteria", "old": "임시 기본값 (D4 미정)", "new": "허용응력 fy/안전율 1.67"}
+    assert d["review"][-1]["path"] == "/criteria" and d["review"][-1]["status"] == "user_fixed"
+    assert set_lug_criteria(d, None) is None             # 직전 안전율 유지 → 기록 없음
+    assert set_lug_criteria(d, 1.67) is None
+    ch = set_lug_criteria(d, 2)
+    assert ch["new"] == "허용응력 fy/안전율 2" and len(d["review"]) == 1   # 같은 줄을 고쳐 쓴다
+    assert d["criteria"] == lug_criteria(2)

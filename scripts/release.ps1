@@ -150,7 +150,10 @@ if ($Dry) {
 Step "4/8" "Frontend build$(if ($SkipBuild) { ' (건너뜀)' })"
 $frontendDir = Join-Path $ROOT "HiTessWorkBench\frontend"
 $configPath  = Join-Path $frontendDir "src\config.js"
-$DEV_URL     = "http://10.133.125.80:9091"
+# 개발 PC 주소는 IP 가 자주 바뀌어 여기에 적지 않는다 — config.js 에서 '// 내 컴퓨터' 표시가 붙은 줄의 주소를 읽는다(2026-12-07).
+$devMatch    = [regex]::Match([IO.File]::ReadAllText($configPath, [Text.Encoding]::UTF8), '(?m)^[ \t]*(?://[ \t]*)?const DEFAULT_API_BASE_URL\s*=\s*"([^"]+)"[^\r\n]*//\s*내 컴퓨터')
+if (-not $devMatch.Success) { ERR "config.js 에 '// 내 컴퓨터' 표시가 붙은 개발 PC 줄이 없습니다."; exit 1 }
+$DEV_URL     = $devMatch.Groups[1].Value
 # 145 줄은 HTTPS(2026-11-05 인증서 고정) 또는 옛 평문 — 둘 다 받는다. 옛 평문이면 앱이 시작 때 HTTPS 로 바꾼다(secureServerBootstrap).
 $SRV_URLS    = @("https://10.14.42.145:9443", "http://10.14.42.145:9091")
 $SRV_URL     = $SRV_URLS[0]

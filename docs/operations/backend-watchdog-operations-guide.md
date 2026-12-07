@@ -4,6 +4,12 @@
 > 목적: FastAPI/uvicorn 백엔드가 종료되거나 응답하지 않을 때 자동으로 복구되는 구조를 이해하고, Windows 작업 스케줄러 등록 및 실제 작동 상태를 확인한다.
 > 작성일: 2026-07-28
 
+> **2026-12-07 바뀐 점(Hi-TESS 서버 콘솔, LogBook 저장소 계획 81)**
+> - L2 는 Manager 를 되살릴 때 `HiTESS_Server.bat` 대신 `WorkBenchEnv\Scripts\pythonw.exe server_manager.py --hidden` 을 바로 띄운다. 창은 숨겨져 있고 LogBook 저장소의 `HiTESS_Console.bat`(서버 콘솔)에서 상태를 보고 [관리 창]으로 연다.
+> - L2 의 Manager 판정은 이름(server_manager.py)만이 아니라 **이 백엔드 폴더의** server_manager.py 인지까지 본다. 145 에는 LogBook 관리 프로그램도 같은 이름이라, 예전에는 WorkBench Manager 가 죽어도 LogBook 것을 보고 '살아 있음'으로 판정했다.
+> - Manager 는 `logs/control/status.json`(3초마다)을 쓰고 `logs/control/req-*.json` 요청(Update, 재시작, 끄기, 켜기, 창 보이기)을 받는다. Manager 로그는 `logs/manager/`, 숨김 모드의 오류는 `logs/manager/stderr.log`.
+> - Update 에서 git pull 이 실패하면 서버를 옛 코드로 다시 켠다(예전에는 꺼진 채 남았다).
+
 ## 1. 전체 구조
 
 Watchdog은 하나의 프로세스가 아니라 다음과 같은 2계층 구조다.
@@ -17,7 +23,7 @@ Windows 작업 스케줄러
 L2: server_watchdog.py
   ├─ Server Manager 생존 확인
   ├─ 9091 HTTP 응답 확인
-  └─ 둘 다 죽었으면 HiTESS_Server.bat 실행
+  └─ 둘 다 죽었으면 pythonw server_manager.py --hidden 실행(2026-12-07 전에는 HiTESS_Server.bat)
           │
           ▼
 L1: server_manager.py
@@ -102,7 +108,7 @@ L2는 `logs/server_manager.pid`에 기록된 PID와 실제 프로세스의 명�
 |---|---|---|
 | 살아 있음 | 확인하지 않음 | 아무 작업 없이 종료 |
 | 죽음 | 정상 | uvicorn을 건드리지 않고 `watchdog_orphan_uvicorn`만 기록 |
-| 죽음 | 실패 | `HiTESS_Server.bat`을 실행해 Manager 복구 |
+| 죽음 | 실패 | `pythonw server_manager.py --hidden` 으로 Manager 복구 |
 | 판독 불가 | 무관 | 중복 Manager 실행을 피하기 위해 복구하지 않고 이벤트만 기록 |
 
 Manager 없이 uvicorn만 정상인 경우 서버를 강제로 재시작하지 않는다. 실행 중인 해석 작업을 보호하고 두 개의 Manager가 동시에 실행되는 상황을 방지하기 위한 동작이다.
@@ -310,7 +316,7 @@ Get-Content $eventLog -Tail 300 |
 | `watchdog_orphan_uvicorn` | Manager는 없지만 uvicorn HTTP는 정상 |
 | `watchdog_manager_unreadable` | Manager PID의 프로세스 정보를 권한 문제 등으로 판독하지 못함 |
 | `watchdog_giveup` | 최근 30분 내 L2 복구 시도 한도 도달 |
-| `watchdog_launcher_missing` | `HiTESS_Server.bat` 누락 |
+| `watchdog_launcher_missing` | `WorkBenchEnv\Scripts\pythonw.exe` 또는 `server_manager.py` 누락 |
 | `watchdog_revive_failed` | L2가 런처 실행에 실패 |
 
 uvicorn의 날짜별 출력 로그는 다음 위치에 저장된다.

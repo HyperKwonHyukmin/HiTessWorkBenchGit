@@ -249,7 +249,9 @@ def test_lugshell_redo_route_writes_edited_design_in_rebuild_dir(db_session, tmp
     assert r2.status_code == 200, r2.text
     assert os.path.dirname(r2.json()["work_dir"]) == str(work_dir)
     log = json.loads(open(os.path.join(r2.json()["work_dir"], "lug_user_edits.json"), encoding="utf-8").read())
-    assert [(e["item"], e["new"]) for e in log["edits"]] == [("daf", 1.3), ("daf", 1.5)]  # 앞 기록 + 이번 기록
+    # 앞 기록 + 이번 기록. 첫 다시 만들기에서 판정 기준이 엔진 임시 기준 → 기본 안전율로 바뀐 것도 한 번만 남는다(2026-12-04)
+    assert [(e["item"], e["new"]) for e in log["edits"]] == [
+        ("daf", 1.3), ("criteria", "허용응력 fy/안전율 1.67"), ("daf", 1.5)]
 
     other = client.post(url, json={"employee_id": "OWNER01", "work_dir": str(tmp_path), "edits": {}})
     assert other.status_code == 400

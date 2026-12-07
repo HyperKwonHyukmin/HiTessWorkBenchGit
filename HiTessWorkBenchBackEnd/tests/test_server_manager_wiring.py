@@ -200,6 +200,22 @@ def harness(monkeypatch):
     app.db_reachable = True
     app.db_probe_running = False
     app.uvicorn_log = types.SimpleNamespace(write=lambda line: None, close=lambda: None)
+    # 계획 81 — 서버 콘솔 연결 상태
+    app.hidden = False
+    app.mutex = types.SimpleNamespace(acquire=lambda: True)
+    app.instance = "1-1"
+    app.started_at = 0.0
+    app.api_next_restart_at = None
+    app.api_crashes = 0
+    app.health_latency_ms = None
+    app.git_hash = ""
+    app.update_step = ""
+    app.last_update = None
+    app.code_changed = False
+    app.recent_requests = []
+    app.starting = False
+    app.manager_log = types.SimpleNamespace(write=lambda line: None, close=lambda: None)
+    app.update_btn = types.SimpleNamespace(configure=lambda *a, **k: None)
 
     # GUI 대역 — 위젯이 없으므로 인스턴스 속성으로 가린다.
     app._log = lambda message, tag="info": hz.logs.append((tag, message))
@@ -1055,3 +1071,142 @@ def test_abort_records_event_and_reports_true(harness, monkeypatch):
 
     assert harness.app._abort_if_already_running() is True
     assert harness.events.detail("duplicate_launch_blocked")["running_pid"] == 999
+
+
+# ── 계획 81: 서버 콘솔 연결 ──────────────────────────────────────────────
+def _drive_update(harness, monkeypatch, *, pull_ok=True, hashes=("aaa", "bbb"), stop_ok=True, code_changed=False):
+    """_update_worker 를 동기로 돌린다. 화면 스레드 대기는 바로 실행으로, 바깥 명령은 대역으로."""
+    app = harness.app
+    hashes = iter(hashes)
+    calls = []
+
+    def on_ui(fn, timeout=None):
+        calls.append(getattr(fn, "__name__", "fn"))
+        if not stop_ok:
+            return False, "RuntimeError: 화면 스레드에서 중지 실패"
+        fn()
+        return True, ""
+
+    app._on_ui_and_wait = on_ui
+    app._get_git_hash = lambda: next(hashes, "")
+    app._run_cmd_capture = lambda cmd, cwd: (calls.append("pull") or (pull_ok, ["fatal: x"] if not pull_ok else []))
+    app._requirements_changed = lambda: False
+    app._manager_code_changed = lambda before, after: code_changed
+    app._health_check_after_update = lambda: None
+    app._show_latest_exe = lambda: None
+    monkeypatch.setattr(server_manager.time, "sleep", lambda s: None)
+    app.is_updating = True
+    app._update_worker()
+    return calls
+
+
+def test_update_pull_failure_restarts_server_on_old_code(harness, monkeypatch):
+    """예전에는 pull 이 실패하면 서버가 꺼진 채 남았다(관리 프로그램이 살아 있어 와치독도 손대지 않음)."""
+    calls = _drive_update(harness, monkeypatch, pull_ok=False)
+
+    assert calls == ["_stop_server", "pull"]
+    assert harness.root.scheduled(harness.app._post_update_start)
+    last = harness.app.last_update
+    assert last["ok"] is False and last["message"].startswith("git pull 실패")
+    assert "update_failed" in harness.events.names()
+    assert harness.app.is_updating is False and harness.app.update_step == ""
+
+
+def test_update_stop_failure_aborts_before_pull(harness, monkeypatch):
+    calls = _drive_update(harness, monkeypatch, stop_ok=False)
+
+    assert calls == ["_stop_server"]                       # pull 로 넘어가지 않는다
+    assert harness.root.scheduled(harness.app._post_update_start)
+    assert "update_stop_failed" in harness.events.names()
+    assert harness.app.last_update["ok"] is False
+
+
+def test_update_success_is_recorded_with_code_change(harness, monkeypatch):
+    _drive_update(harness, monkeypatch, code_changed=True)
+
+    last = harness.app.last_update
+    assert last["ok"] is True and (last["before"], last["after"]) == ("aaa", "bbb")
+    assert last["manager_code_changed"] is True and harness.app.code_changed is True
+    assert harness.app.git_hash == "bbb"
+    assert harness.root.scheduled(harness.app._post_update_start)
+
+
+def test_ui_wait_times_out_instead_of_hanging(harness, monkeypatch):
+    import threading as real_threading
+    monkeypatch.setattr(server_manager, "threading", real_threading)     # 하네스의 대역에는 Event 가 없다
+    ok, why = server_manager.ServerManagerApp._on_ui_and_wait(harness.app, lambda: None, timeout=0.05)
+
+    assert ok is False and "끝나지 않음" in why                # FakeRoot 는 예약을 실행하지 않는다
+
+
+def _req(action, **args):
+    return {"id": "r1", "action": action, "args": args}
+
+
+def test_stop_and_start_requests_are_idempotent(harness):
+    app = harness.app
+    assert app._run_request(_req("start_all"))[0] is True
+    first = app.server_proc
+    assert app._run_request(_req("start_all"))[0] is True
+    assert app.server_proc is first                         # 이미 떠 있으면 새로 띄우지 않는다
+
+    assert app._run_request(_req("stop_all"))[0] is True
+    assert app._run_request(_req("stop_all"))[0] is True
+    assert app.server_proc is None and app.intentional_stop is True
+    assert app._process_rows()[0]["state"] == "stopped"
+
+
+def test_restart_request_replaces_the_server(harness):
+    app = harness.app
+    app._start_server()
+    old = app.server_proc
+
+    ok, _ = app._run_request(_req("restart", target="all"))
+
+    assert ok is True and app.server_proc is not old and old.terminated
+    assert app._run_request(_req("restart", target="worker"))[0] is False   # WorkBench 에는 API 하나뿐
+
+
+def test_requests_are_refused_during_update_except_window(harness):
+    app = harness.app
+    shown = []
+    app.root.deiconify = lambda: shown.append("show")
+    app.root.lift = lambda: None
+    app.is_updating = True
+
+    assert app._run_request(_req("stop_all")) == (False, "Update 진행 중이라 받지 않음")
+    assert app._run_request(_req("show_window"))[0] is True and shown == ["show"]
+
+
+def test_crash_restart_is_visible_to_the_console(harness, monkeypatch):
+    clock = install_clock(monkeypatch)
+    app = harness.app
+    app._start_server()
+    proc = app.server_proc
+    proc._alive = False
+    app._on_server_exit(proc)
+
+    row = app._process_rows()[0]
+    assert row["state"] == "restarting" and row["crashes"] == 1
+    assert row["next_restart_at"] == clock.now + server_manager.RESTART_DELAY_MS / 1000
+
+
+def test_logbook_manager_does_not_block_startup(harness, monkeypatch):
+    """145 에는 LogBook 관리 프로그램도 server_manager.py 다. 그쪽 PID 가 PID 파일에 남아 있어도 막지 않는다."""
+    class Proc(_FakePsProc):
+        def cwd(self):
+            return r"C:\KHM\Logbook\backend"
+
+    _install_pid_lookup(monkeypatch, pid=4242, proc=Proc(["python.exe", "server_manager.py"]))
+
+    assert harness.app._find_running_manager() is None
+
+
+def test_held_mutex_blocks_even_without_pid(harness, monkeypatch):
+    harness.app.mutex = types.SimpleNamespace(acquire=lambda: False)
+    harness.app.hidden = True                               # 숨김 모드: 확인 창 없이 끝낸다
+    monkeypatch.setattr(harness.app, "_find_running_manager", lambda: None)
+    harness.app.root = types.SimpleNamespace(withdraw=lambda: None)
+
+    assert harness.app._abort_if_already_running() is True
+    assert harness.events.detail("duplicate_launch_blocked") == {"running_pid": "?", "hidden": True}

@@ -151,6 +151,7 @@ F06 은 **작업 시작~끝 사이**만(권상 계열은 부모 GMU 폴더를 �
 - **대시보드 '3D 보기'**(코드명 ModelWall, 화면에 '모델 벽'이라 쓰지 말 것 — 사용자 지시): `GET /api/analysis/{id}/model-preview` 는 서버가 기록에서 BDF 를 고르고(`find_model_bdf`), 썸네일은 브라우저가 그려 IndexedDB 에 둔다. 같은 앱·같은 BDF 이름은 최신 1칸.
   실패는 기억하지 않는다 — '다시 시도' 또는 보기 전환으로 다시 그리고, 실패 칸은 '미리보기 없음' + 안내 줄로 말한다.
 - **앱 카드 미리보기**: `Videos/previews/` 무음 클립 8개 + `previews.json`(git 미추적, 145 수동 복사), `GET /api/videos/previews` · `preview-stream`. 로그인 표는 쓰지만 `VIDEO_PLAY` 는 남기지 않고, 녹화 방지·워터마크는 없다(보호 수준은 사용자 판단 대기). `AppCard`·대시보드 타일(`QuickAppTile`) 공용 훅 `hooks/useAppPreviewClips.js`. 대시보드는 계속 떠 있어 목록이 비면 60초마다, 있으면 1시간마다 다시 받는다(재생 표 3시간 만료).
+- **대시보드 '선박 App 지도'**(2026-12-07, 대시보드의 새 해석 시작과 내 작업 아래, 참고 지표 위 — 맨 아래면 첫 화면에 머리조차 안 보여 같은 날 참고 지표와 자리를 바꿈): `pages/dashboard/ShipAppMap.jsx`(+ `.css`, 이름은 모두 `sam-`), 자료와 계산 `utils/shipAppMap.js`(구역별 App 은 카탈로그 title 로 적는다 — 앱 이름을 바꾸면 여기도), 그림 `assets/shipMap/`(WebP, 약 450KB). 그림 원본은 `outputs/dashboard-ship-map-mockup/tools/build_scene.py`(Blender) — 다시 뽑으면 `ZONE_LABEL_AT` 과 `zones.json` 도 바꾼다. '내 해석 기록' 보기를 열 때만 올해 내 이력을 받는다(`fetchRunsSince`, 500건씩). Esc 는 `currentMenu === 'Dashboard'` 이고 열린 창이 없을 때만. 구역 배치는 Truss 3종과 GMU 권상만 확정, 나머지는 추정(계획 `docs/plans/2026-12-04-dashboard-ship-app-map-plan.md`).
   HiTESS Model Builder 클립은 권상 쇼릴 18~26초라 `HiTESS Module Unit` 머리글이 보인다.
 - **상태**: 9091 은 `--reload` 인데도 새 경로를 읽지 못해 404 였다가, 재시작 뒤 새 경로가 401 로 응답한다(F06 위치 문구 수정까지 읽었는지는 미확인). 임시 서버 + Chrome 으로만 확인했고 Electron 앱·실제 Nastran 완료·실패 시점·남의 작업 403 은 미확인. 세 기능 + 실패 안내 모두 사용자 확정 전.
 

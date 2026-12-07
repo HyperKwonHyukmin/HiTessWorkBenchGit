@@ -16,6 +16,9 @@ $front = Join-Path $root 'HiTessWorkBench/frontend'
 $built = Join-Path $front 'dist-admin'
 $target = Join-Path $root 'HiTessWorkBenchBackEnd/AdminWeb'
 $drmMagic = [Text.Encoding]::ASCII.GetBytes('HHIDRMC')
+# 개발 PC 주소는 IP 가 자주 바뀌어 적어 두지 않는다 — config.js 의 '// 내 컴퓨터' 줄에서 읽는다(2026-12-07, vite.config.js 와 같은 규칙).
+$devMatch = [regex]::Match([IO.File]::ReadAllText((Join-Path $front 'src/config.js'), [Text.Encoding]::UTF8), '(?m)^[ \t]*(?://[ \t]*)?const DEFAULT_API_BASE_URL\s*=\s*"([^"]+)"[^\r\n]*//\s*내 컴퓨터')
+$devHost = if ($devMatch.Success) { ([uri]$devMatch.Groups[1].Value).Host } else { $null }
 
 function Test-AdminWeb([string]$dir) {
     if (-not (Test-Path (Join-Path $dir 'admin.html'))) { throw "admin.html 이 없습니다: $dir" }
@@ -29,8 +32,9 @@ function Test-AdminWeb([string]$dir) {
     }
     if ($wrapped) { throw "DRM 에 감싸진 파일이 있습니다(커밋하면 145 에서 깨짐):`n$($wrapped -join "`n")" }
     # 공개 번들에 개발 PC 주소가 실리면 안 된다(vite.config.js 의 admin 모드가 지운다 — 남아 있으면 그 장치가 깨진 것).
-    $leak = Get-ChildItem (Join-Path $dir 'assets') -Filter *.js | Where-Object { (Get-Content $_.FullName -Raw).Contains('10.133.125.80') }
-    if ($leak) { throw "번들에 개발 PC 주소(10.133.125.80)가 있습니다: $($leak.Name -join ', ')" }
+    if (-not $devHost) { Write-Warning "config.js 에 '// 내 컴퓨터' 줄이 없어 개발 PC 주소 검사를 건너뜁니다."; return }
+    $leak = Get-ChildItem (Join-Path $dir 'assets') -Filter *.js | Where-Object { (Get-Content $_.FullName -Raw).Contains($devHost) }
+    if ($leak) { throw "번들에 개발 PC 주소($devHost)가 있습니다: $($leak.Name -join ', ')" }
 }
 
 # 작업 폴더의 커밋 안 된 화면 코드도 번들에 들어간다 — 다른 세션의 진행 중 변경이 145 에 나가지 않게 알린다.

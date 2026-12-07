@@ -225,7 +225,32 @@ CAESAR II 중립 파일(.cii)로 Line 별 'Piping model for <Line>' 그림을 CA
   - 깊이 우선 순서라 가지가 많은 Line(TD03)은 한 시트에 떨어진 두 가지가 함께 들어가기도 한다(견본 방식 그대로).
 - 남은 것: 파란 칸을 기본값이나 CII 값으로 되돌리는 기능 없음(필요하면 추가). `MATERIAL_NAMES` 는 165 하나뿐 — 다른 호선 재질 번호가 나오면 더한다. Compressor Room(옛 형식, KPa) 그림은 범위 밖.
 
+## CII 에서 선체 휨과 가속도 채우기 (2026-12-04, 사용자 지시, 조건 나누기 A안 사용자 결정)
+
+Displacement(선체 휨 8칸)와 Acceleration Load 의 X, Y, Z 를 짝지은 CII 에서 채우고 초록(출처 `cii`)으로 표시한다. 근거 문서 = 사용자 메모 `HOGGING_SAGGING.md`(Desktop\temp).
+- **선체 휨**(`psa_cii.py` `_hull_deflection`): 지지(RESTRANT)의 CNODE 강제 변위 DX[mm] ÷ 지지 Node 글로벌 X[m]. Vector 1 = Hogging, 2 = Sagging, 3 = Sun, 4 = Cold(메모에는 1, 2 만 — 3441 에서 3, 4 가 Sun +0.29, Cold -0.47 과 같아 함께 채움).
+  메모는 Node 하나를 고르지만 **모든 지지의 최빈값**(소수 둘째 자리)을 쓴다. 끊긴 조각은 좌표를 원점에서 시작해 X 가 틀린 Node 가 있고(3441 COMP 202쌍 중 28쌍만 맞음), 같은 Line 에도 다른 비율이 섞인다. 같은 수로 갈리면 Hogging 중앙값 쪽(TD06-3). X 1 m 안쪽, 9999.99(자유) 는 뺀다. Sun, Cold 가 둘 다 0 이면 넣지 않는다(COMP CII = 모델에 없음).
+- **가속도**(`_uniform_accel`): UNIFORM 숫자를 4개씩(X, Y, Z, 플래그 1 = g) = U1~U9, X = U1.x, Y = U2.y, Z = U3.z. U1~U3 이 다른 축에 값이 있거나 g 가 아니거나 수직축이 Y 인 모델이면 채우지 않고 알린다. 묶음이 여럿이면 가장 많은 값.
+- **조건 나누기 A**(`planCiiGlobals`): COMP.RM 을 뺀 Line 의 값 묶음이 둘이면 큰 쪽 Sea-going, 작은 쪽 Terminal, 하나면 Sea-going, 셋 이상이면 채우지 않고 알림. COMP.RM = Compressor Room 줄. 가속도 줄은 위치 이름의 'comp' 와 Load condition 의 'terminal/harbour' 로 찾는다.
+  넣기 `applyCiiGlobals`: 파란(직접 고친) 칸은 덮지 않음, 이번 계획에 없는 옛 초록 칸은 초록만 떼어 노랑(확인 필요)으로(Codex 지적).
+  화면: Displacement, Acceleration 단계 위 'CII 에서 읽은 값' 표(`CiiDerivedPanel`) — Line 마다 들어간 줄, 값, 지지 쌍과 묶음 수, 확인할 점.
+- 3441 TD 실측: 8칸과 가속도 3줄이 모두 보고서 Table 2.4, 2.6 값과 같다(TD01, TD03 = Terminal). **TD04 CII 는 U3 의 0.579 g 가 Z 가 아니라 Y 방향** — 해석 모델 확인 필요(그 Line 가속도는 넣지 않음). COMP 는 UNIFORM 8묶음 중 1묶음이 0.33/1.33/0.415.
+- 확인: 백엔드 시험 `test_psa_cii.py` 4건 추가, 화면 유틸 시험 4건 추가(616 통과), 빌드, 실제 CII 10개로 서버 함수 → 화면 계획 함수를 이어 돌려 값 대조. **앱 화면에서 눈으로 보지 않음, 70 백엔드 재시작 필요**(`cii_inputs` 응답 변경). `test_psa_report_docx.py::test_report_route` 는 이번 변경 전(HEAD)에도 실패(검토 항목에 calc 없음, 원인 못 찾음).
+
+## 노란 칸 이유와 단계 배치 다듬기 (2026-12-04)
+- 노란 칸(기본값 그대로)의 이유를 범례 아래 주황 상자에 이유별로 묶어 보이고, 칸에 마우스를 올리면 그 칸의 이유가 뜬다(`defaultCellReasons`, `DefaultReasonContext`).
+  - Compressor Room 줄: Scope 에 COMP.RM Line 이 없거나 짝지은 CII 가 없어서.
+  - 가속도 위치 표: CII 에 위치 정보가 없어서. 하중 줄의 Discipline, Load condition, Lines: 보고서 표 글자 견본.
+  - Manifold: 견본 기본값(TD01, TD02 400A).
+- 범례의 칸 수는 그 단계 칸만 센다(`sourceCounts(input, stepId)`, 전에는 모든 단계 합계).
+- 다듬기: 단계 레일 제목 줄바꿈(잘림 없앰), Process 표 열 폭(가로 넘침 없앰), 선체 휨 표와 가속도 하중 표 열 폭, CII 패널 Line, CII, 넣은 줄 칸 줄바꿈 없앰, 보고서 정보 묶음 사이 간격.
+
 ## 남은 일 (2026-11-19 갱신)
+
+- **2026-12-04 CII 선체 휨과 가속도, 노란 칸 이유 (커밋 안 함)**: 코드 변경은 `psa_cii.py`, `test_psa_cii.py`, `psaReport.js`(+test), `PsaReportAutomation.jsx`, `PsaInputTables.jsx`, `PsaDocInfo.jsx`, `StepRail.jsx`. 커밋 전 `hitess-code-reviewer` 를 돌리고, 배포 영향은 `git pull + 재시작`(백엔드 `psa_cii.py`)과 `프론트 재배포`. 70 백엔드도 재시작해야 CII 의 hull, accel 이 나온다.
+  - 확인한 것: 백엔드 `test_psa_cii.py` 통과, 프론트 유틸 617건 통과, `npm run build` 통과, ego-browser 로 3441 TD 실데이터 4~6단계 화면 확인.
+  - 기존 실패(이번 변경 전부터): `test_psa_report_docx.py::test_report_route`(검토 항목에 'calc' 종류 없음), 원인 미확인.
+  - **실무자 협의 2026-12-07(월)**: 노란 칸 이유와 협의할 것 7개 = `E:\D_Drive\02_Structure_department\08_2026\32_PSA_Report_Automation\3441 TD\2026-12-04-노란칸-이유.md`(COMP.CII 만으로 Compressor Room 채우기, 가속도 위치 좌표 출처, TD04 축, TD06-3 선체 휨, Manifold, Sea/Terminal 규칙). 답에 따라 노란 칸 규칙과 CII 읽기를 고친다.
 
 - **70 백엔드 재시작(먼저)** — 사용자가 13:15 에 앱으로 만든 3441 보고서까지는 엑셀 단위 Line, Legacy 응력, 그림 제목 이름이 반영됐다. 그 뒤 고친
   Compressor Room 자리 빼기, 목차 다시 쓰기, 숫자 자릿수 고정은 재시작해야 앱에 반영된다. 재생성 확인본 = UNC `UnLock\PSA_Report\3441TD_1315\재생성_*.docx`(Word 로 열어 [예] 갱신 후 목차, 쪽 번호 확인 안 함).

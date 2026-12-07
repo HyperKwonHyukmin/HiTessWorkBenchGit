@@ -354,6 +354,74 @@ def test_inputs_from_cii_length_weighted():
     assert any("KPa" in n for n in out["notes"]) and any("999" in n for n in out["notes"])
 
 
+def _hull_parsed(pairs, unif=None, zup=1):
+    """pairs = [(node, x[mm], dx1, dx2, dx3, dx4)] → 지지 Node + CNODE(node+1) 강제 변위. unif = U1~U9 숫자 36개."""
+    disp, rest, nodes = [], [], {}
+    for node, x, *dx in pairs:
+        vals = []
+        for i in range(9):
+            vals += [dx[i] if i < len(dx) else 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        disp.append([node + 1] + vals)
+        rest.append([node, 4.0, 1e12, 0.0, 0.1, node + 1, 0.0, 0.0, 0.0])
+        nodes[node] = [x, 0.0, 0.0]
+    return {"elements": [_el(1000, 406.4, 4.78)], "units": SI_UNITS, "materials": [165], "restraints": rest, "nodes": nodes,
+            "zup": zup, "extras": {"ok": True, "disp": disp, "unif": [unif] if unif else []}}
+
+
+U_SEA = [0.31, 0, 0, 1, 0, 1.255, 0, 1, 0, 0, 0.579, 1] + [0, 0, 0, 1] * 6
+
+
+def test_hull_deflection_is_mode_of_supports():
+    """md 예시(Node 390, X 88249.7, DX 48.5375 / -44.125) = 0.55 / -0.50. X 가 틀린 Node 하나는 최빈값에 묻힌다."""
+    pairs = [(390, 88249.7, 48.5375, -44.125, 25.5924, -41.4774),
+             (400, 60000.0, 33.0, -30.0, 17.4, -28.2),
+             (500, 5000.0, 33.0, -30.0, 0.0, 0.0),   # 끊긴 조각(X 틀림) → 6.6 / -6.0
+             (600, 500.0, 1.0, -1.0, 0.0, 0.0)]     # 1 m 안쪽은 뺀다
+    out = cii_inputs(_hull_parsed(pairs, U_SEA))
+    assert out["hull"] == {"hog": 0.55, "sag": -0.5, "sun": 0.29, "cold": -0.47, "nodes": 2, "total": 3}
+    assert out["accel"] == {"x": 0.31, "y": 1.255, "z": 0.579, "blocks": 1, "total": 1}
+
+
+def test_hull_deflection_tie_takes_median_and_skips_free_and_no_sun():
+    # 같은 수로 갈리면 중앙값 쪽(0.81), Vector 3, 4 가 0 이면 Sun, Cold 없음(Compressor Room), 9999.99 = 자유는 뺀다
+    pairs = [(10, 100000.0, 81.0, -87.0), (20, 100000.0, 81.0, -87.0), (30, 100000.0, 83.0, -89.0),
+             (40, 100000.0, 83.0, -89.0), (50, 100000.0, 79.0, -85.0), (60, 100000.0, 9999.99, -87.0)]
+    out = cii_inputs(_hull_parsed(pairs))
+    assert out["hull"]["hog"] == 0.81 and out["hull"]["sag"] == -0.87
+    assert "sun" not in out["hull"] and out["hull"]["total"] == 5
+    assert "accel" not in out
+    assert any("5쌍 중 2쌍" in n for n in out["notes"])
+
+
+def test_uniform_accel_axis_and_units_checked():
+    # TD04 처럼 U3 이 Y 방향이면 채우지 않고 알린다
+    td04 = [0.31, 0, 0, 1, 0, 1.255, 0, 1, 0, 0.579, 0, 1] + [0, 0, 0, 1] * 6
+    out = cii_inputs(_hull_parsed([(10, 100000.0, 81.0, -87.0)], td04))
+    assert "accel" not in out and any("U3 이 Z 가 아니라 Y 방향(0.579 g)" in n for n in out["notes"])
+    # 힘/길이(플래그 0) 도 채우지 않는다
+    force = [0.31, 0, 0, 0, 0, 1.255, 0, 0, 0, 0, 0.579, 0] + [0, 0, 0, 0] * 6
+    out = cii_inputs(_hull_parsed([(10, 100000.0, 81.0, -87.0)], force))
+    assert "accel" not in out and any("g 단위가 아님" in n for n in out["notes"])
+    # 수직축이 Y 인 모델도 채우지 않는다
+    out = cii_inputs(_hull_parsed([(10, 100000.0, 81.0, -87.0)], U_SEA, zup=0))
+    assert "accel" not in out
+    # 묶음이 여럿이면 가장 많은 값 + 다른 값 알림(3441 COMP)
+    p = _hull_parsed([(10, 100000.0, 81.0, -87.0)])
+    comp = [0.345, 0, 0, 1, 0, 1.391, 0, 1, 0, 0, 0.429, 1] + [0, 0, 0, 1] * 6
+    other = [0.33, 0, 0, 1, 0, 1.33, 0, 1, 0, 0, 0.415, 1] + [0, 0, 0, 1] * 6
+    p["extras"]["unif"] = [other, comp, comp]
+    out = cii_inputs(p)
+    assert out["accel"] == {"x": 0.345, "y": 1.391, "z": 0.429, "blocks": 2, "total": 3}
+    assert any("0.33/1.33/0.415" in n for n in out["notes"])
+
+
+def test_old_format_has_no_hull_or_accel():
+    p = _hull_parsed([(10, 100000.0, 81.0, -87.0)], U_SEA)
+    p["extras"]["ok"] = False
+    out = cii_inputs(p)
+    assert "hull" not in out and "accel" not in out
+
+
 def test_match_skips_malformed_cii_without_500(client, sample):
     """요소 실수가 모자란 CII 하나가 /cii-match 전체를 500 으로 만들지 않는다 — 그 파일만 errors 로(2026-11-30 리뷰)."""
     good = sample.read_bytes()

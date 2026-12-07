@@ -319,6 +319,27 @@ def get_queue_status(_user: str = Depends(require_auth)):
   }
 
 
+_LOCAL_HOSTS = {"127.0.0.1", "::1"}
+
+
+@router.get("/system/local-status")
+def get_local_status(request: Request):
+  """Hi-TESS 서버 콘솔(LogBook 저장소 계획 81)이 Update, 재시작 전에 '끊길 해석 수'를 묻는 주소.
+
+  로그인 없이 받는 대신 **이 PC(127.0.0.1)에서 온 요청만** 받고 건수만 돌려준다(사번, 작업 내용 없음).
+  145 앞에는 역방향 프록시가 없어(Portal 은 302 로 넘기기만 함) 바깥 요청이 127.0.0.1 로 보이는 길이 없다.
+  프록시를 넣으면 이 전제가 깨지므로 그때는 이 주소를 다시 볼 것.
+  """
+  host = request.client.host if request.client else ""
+  if host not in _LOCAL_HOSTS:
+    raise HTTPException(status_code=403, detail="이 PC 에서만 볼 수 있습니다.")
+  all_jobs = job_status_store.get_all_values()
+  return {
+    "running": sum(1 for job in all_jobs if job.get("status") == "Running"),
+    "pending": sum(1 for job in all_jobs if job.get("status") == "Pending"),
+  }
+
+
 @router.get("/system/jobs/active")
 def get_active_jobs(db: Session = Depends(database.get_db), _admin: str = Depends(require_admin)):
   """현재 실행 중(Running)이거나 큐 대기 중(Pending)인 해석 작업 상세 목록을 반환합니다(관리자 전용).

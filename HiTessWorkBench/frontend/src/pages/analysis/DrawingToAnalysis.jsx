@@ -673,6 +673,7 @@ export default function DrawingToAnalysis() {
     // 하중 및 경계 단계에서 정한 메시 크기와 케이스 목록(바꾸지 않았으면 cases 는 null → 서버가 형식 기본 케이스)
     const meshSize = Number.isFinite(extra.meshSize) ? extra.meshSize : defaultMeshSize('lug');
     const cases = extra.cases || null;
+    const safetyFactor = Number.isFinite(extra.safetyFactor) ? extra.safetyFactor : null; // 판정 안전율(없으면 서버 기본값)
     setPdfFile(null);
     setResultInfo(null);
     setAnalysisDbId(null);
@@ -692,7 +693,7 @@ export default function DrawingToAnalysis() {
     setStatusMessage('서버 요청 중...');
     try {
       currentJobKind.current = 'convert';
-      const res = await runDrawingBookParams(item.pdfPage, { employeeId, values, meshSize, cases });
+      const res = await runDrawingBookParams(item.pdfPage, { employeeId, values, meshSize, cases, safetyFactor });
       addLog(`[JOB] 작업 큐 등록 완료. (Job ID: ${res.data.job_id}, 모델 질량 ${res.data.mass_kg} kg)`, 'success');
       startJob(res.data.job_id, 'DrawingToAnalysis');
     } catch (err) {
@@ -739,7 +740,7 @@ export default function DrawingToAnalysis() {
     setBookStep('result');
     setCenterView('result');
     autoSolveRef.current = true;
-    handleBookParamsRun(bookItem, work.payload.values, { meshSize: work.payload.meshSize, cases: work.payload.cases });
+    handleBookParamsRun(bookItem, work.payload.values, { meshSize: work.payload.meshSize, cases: work.payload.cases, safetyFactor: work.payload.safetyFactor });
   };
 
   // 전체 화면 = 왼쪽 단계와 가운데 3D 를 함께(치수를 고치면서 보게). Esc 로 나오면 상태를 따라간다.
@@ -1828,6 +1829,7 @@ export default function DrawingToAnalysis() {
                   stale={!!bookItem && bookStale}
                   downloads={resultEntries.filter(([key]) => key === 'bdf').map(([, path]) => ['BDF', () => downloadResult(path)])}
                   onFocusElement={focusElement}
+                  criteria={resultInfo?.engine === 'lugshell' ? resultInfo?.lugshell?.criteria : null}
                 />
               ) : (
               <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between shrink-0">

@@ -9,6 +9,7 @@
 """
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -321,6 +322,59 @@ LUGSHELL_EDIT_LIMITS = {
 
 MAX_LOAD_CASES = 8
 
+# 러그 판정 기준(2026-12-04 사용자 결정): Mild Steel fy 에 안전율 하나를 두고, 사용자가 안전율을 바꾸면 허용응력이 함께 바뀐다.
+#   허용응력 σa = fy / 안전율 (인장, von Mises), 전단과 용접 = σa / √3, 핀 구멍 지압 = 1.5 σa.
+#   기본 1.67 은 AISC ASD 와 같은 값이다(인장 0.6 fy, 지압 0.9 fy). 프론트 utils/lugCriteria.js 가 같은 규칙을 화면에 보여 준다.
+# 엔진은 criteria(계수 × fy)만 받고 다른 칸을 거부하므로 안전율은 이름(name)에 담고, 읽을 때는 인장 계수에서 되돌린다.
+DEFAULT_SAFETY_FACTOR = 1.67
+SAFETY_FACTOR_LIMITS = (1.0, 5.0)
+_CRITERIA_NAME = "허용응력 fy/안전율"  # 재질 fy 를 그대로 쓰므로 이름에 재질을 넣지 않는다(표준집 러그는 모두 Mild Steel)
+
+
+def lug_criteria(safety_factor: float = DEFAULT_SAFETY_FACTOR) -> dict:
+    """안전율 → 엔진 criteria(허용응력 = 계수 × fy). 범위 밖이면 ValueError."""
+    sf = float(safety_factor)
+    lo, hi = SAFETY_FACTOR_LIMITS
+    if not lo <= sf <= hi:
+        raise ValueError(f"안전율은 {lo:g}~{hi:g}: {sf:g}")
+    sigma = 1.0 / sf
+    shear = sigma / math.sqrt(3.0)
+    return {"name": f"{_CRITERIA_NAME} {sf:g}", "tension": round(sigma, 6), "von_mises": round(sigma, 6),
+            "shear": round(shear, 6), "weld": round(shear, 6), "bearing": round(1.5 * sigma, 6)}
+
+
+def criteria_safety_factor(criteria: Optional[dict]) -> Optional[float]:
+    """lug_criteria 로 만든 criteria 면 그 안전율, 아니면(엔진 임시 기본값 등) None."""
+    c = criteria or {}
+    if not str(c.get("name") or "").startswith(_CRITERIA_NAME) or not c.get("tension"):
+        return None
+    return round(1.0 / float(c["tension"]), 3)
+
+
+def set_lug_criteria(design: dict, safety_factor: Optional[float]) -> Optional[dict]:
+    """다시 만들기(lugshell-redo)용: 설계 JSON 의 판정 기준을 안전율 기준으로 맞추고, 바뀌었으면 고친 기록 한 줄을 돌려준다.
+
+    safety_factor 가 None 이면 직전 안전율을 그대로 두고, 직전이 엔진 임시 기준이면 기본값으로 바꾼다.
+    기준이 바뀐 사실을 review[] 에도 남긴다 — 하중만 고쳤는데 UC 가 기준 탓으로 바뀐 것을 결과에서 구분하게(2026-12-04 리뷰).
+    """
+    old = design.get("criteria") or {}
+    old_sf = criteria_safety_factor(old)
+    sf = safety_factor if safety_factor is not None else (old_sf or DEFAULT_SAFETY_FACTOR)
+    new = lug_criteria(sf)
+    design["criteria"] = new
+    if old_sf is not None and abs(old_sf - float(sf)) < 1e-6:
+        return None
+    old_name = old.get("name") or "엔진 임시 기준"
+    note = f"criteria: 판정 기준 {old_name} → {new['name']}"
+    review = design.get("review") or []
+    hit = next((r for r in review if str(r.get("note", "")).startswith("criteria:")), None)
+    if hit is not None:
+        hit.update(status="user_fixed", note=note)
+    else:
+        review.append({"path": "/criteria", "status": "user_fixed", "from_text": None, "from_geometry": None, "note": note})
+    design["review"] = review
+    return {"item": "criteria", "old": old_name, "new": new["name"]}
+
 
 def apply_lugshell_edits(design: dict, edits: dict) -> tuple[dict, list[dict]]:
     """도면에서 읽은 설계 JSON 에 사용자가 고친 하중 값을 넣은 (새 dict, 고친 목록) 을 돌려준다 (원본 불변).
@@ -568,7 +622,7 @@ def design_needs_new_engine(design: dict) -> bool:
     """12-02 엔진(표식 region_u)이라야 풀리는 설계인지.
 
     - 벽 고정(region_u, B형): 옛 엔진은 스키마 검사에서 '모델 검증 실패'로만 끝나 이유가 안 보인다.
-    - 판 한 장 + 메시에 끼울 고정 선 없음(D-2~D-8, B-5~B-15): 옛 엔진은 gmsh 빈 fragment 로 KeyError 를 내고 죽는다.
+    - 판 한 장 + 메시에 끼울 고정 선 없음(D-2~D-8, B-5~B-15, E-5): 옛 엔진은 gmsh 빈 fragment 로 KeyError 를 내고 죽는다.
     """
     d = design or {}
     bnd = d.get("boundary") or []
@@ -586,7 +640,7 @@ FAIL_LUGSHELL_DESIGN_UNSUPPORTED = (
     "서버의 DrawingToAnalysis 엔진이 옛 버전이라 고친 값으로 다시 만들 수 없습니다. 관리자에게 엔진 교체를 요청하세요."
 )
 FAIL_LUGSHELL_WALL_FIX_UNSUPPORTED = (
-    "서버의 DrawingToAnalysis 엔진이 옛 버전이라 벽에 붙는 러그(B형)나 판 한 장짜리 러그(D-2~D-8)를 풀 수 없습니다. "
+    "서버의 DrawingToAnalysis 엔진이 옛 버전이라 벽에 붙는 러그(B형)나 판 한 장짜리 러그(D-2~D-8, E-5)를 풀 수 없습니다. "
     "관리자에게 엔진 교체를 요청하세요."
 )
 
@@ -619,6 +673,13 @@ def lugshell_summary(design_json_path: str, handcalc_json_path: Optional[str]) -
     except Exception as e:  # noqa: BLE001
         logger.warning("설계 JSON 요약 실패: %s", e)
         return {}
+    # 판정 기준(안전율) — FE 최대 응력과 비교할 허용응력. 엔진 임시 기준이면 넣지 않는다(화면이 '임시 기준'으로 보임)
+    crit = d.get("criteria") or {}
+    sf = criteria_safety_factor(crit)
+    fys = [m["fy"] for m in d.get("materials") or [] if m.get("fy")]
+    if sf and fys:
+        out["criteria"] = {"name": crit["name"], "safety_factor": sf, "fy": min(fys),
+                           "allow_vm": round(min(fys) * float(crit["von_mises"]), 1)}
     if handcalc_json_path:
         try:
             with open(handcalc_json_path, "r", encoding="utf-8") as fh:

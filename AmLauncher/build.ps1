@@ -6,7 +6,7 @@
     앱 코드는 resources\app\ 폴더(asar 아님)로 넣는다.
   - zip 루트에 manifest.json { id: "mb-launcher", version, entry, electron } 을 둔다(서버 /api/viewers/manifest 가 읽음).
   - 결과: HiTessWorkBenchBackEnd\StudioProgram\mb-launcher-<버전>.zip (+ .sha256). 70 로컬 시험용 — UNC 에는 올리지 않는다.
-  - 배포본에 개발 PC 주소(10.133.125.80)가 있으면 실패한다. 실행기 서버 주소는 항상 --server 인자로 받는다.
+  - 배포본에 개발 PC 주소(WorkBench config.js 의 '// 내 컴퓨터' 줄 주소)가 있으면 실패한다. 실행기 서버 주소는 항상 --server 인자로 받는다.
 
   사용:  pwsh -File AmLauncher\build.ps1   (Windows PowerShell 5.1 에서도 동작)
 #>
@@ -87,13 +87,18 @@ $manifest = [ordered]@{ id = "mb-launcher"; version = $version; entry = "HiTessM
 [System.IO.File]::WriteAllText((Join-Path $staging "manifest.json"), ($manifest | ConvertTo-Json), $utf8NoBom)
 
 # 5) 개발 PC 주소 검사 — 앱 코드·manifest (Electron 바이너리는 손대지 않은 원본이라 제외)
-$hits = Get-ChildItem -LiteralPath $appDir -Recurse -File | Select-String -SimpleMatch "10.133.125.80"
-$hits += Select-String -LiteralPath (Join-Path $staging "manifest.json") -SimpleMatch "10.133.125.80"
+#    개발 PC 주소는 IP 가 자주 바뀌어 적어 두지 않는다 — WorkBench config.js 의 '// 내 컴퓨터' 줄에서 읽는다(2026-12-07).
+$wbConfig = Join-Path $here "..\HiTessWorkBench\frontend\src\config.js"
+$devMatch = [regex]::Match([IO.File]::ReadAllText($wbConfig, [Text.Encoding]::UTF8), '(?m)^[ \t]*(?://[ \t]*)?const DEFAULT_API_BASE_URL\s*=\s*"([^"]+)"[^\r\n]*//\s*내 컴퓨터')
+if (-not $devMatch.Success) { throw "config.js 에 '// 내 컴퓨터' 표시가 붙은 개발 PC 줄이 없습니다: $wbConfig" }
+$devHost = ([uri]$devMatch.Groups[1].Value).Host
+$hits = @(Get-ChildItem -LiteralPath $appDir -Recurse -File | Select-String -SimpleMatch $devHost)
+$hits += @(Select-String -LiteralPath (Join-Path $staging "manifest.json") -SimpleMatch $devHost)
 if ($hits) {
   $hits | ForEach-Object { Write-Host "  $($_.Path):$($_.LineNumber)" }
-  throw "배포본에 개발 PC 주소(10.133.125.80)가 있습니다."
+  throw "배포본에 개발 PC 주소($devHost)가 있습니다."
 }
-Write-Host "주소 검사     : 10.133.125.80 없음"
+Write-Host "주소 검사     : $devHost 없음"
 
 # 6) zip — 항목 이름은 '/' 구분(.NET Framework 의 CreateFromDirectory 는 '\' 를 쓸 수 있어 직접 만든다)
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

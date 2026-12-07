@@ -8,6 +8,7 @@
 ///  - 공지는 상단 한 줄, 소개·로드맵·Story·Newsletter 는 인사 줄의 "자료" 메뉴 하나로.
 ///  - 지표(월별 실행·많이 쓰는 앱)는 참고 정보라 아래 두 카드로.
 ///  - 위·아래 두 줄 모두 같은 12열 격자(5 : 7)를 써서 카드 좌우 경계가 세로로 맞는다.
+///  - 내 작업 아래, 참고 지표 위에 '선박 App 지도'(ShipAppMap.jsx, 2026-12-07) — 배 그림에서 구역을 눌러 App 을 찾는다.
 /// 공지 줄·모달·섹션 제목은 dashboardShared.jsx 에 있다.
 /// </summary>
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -39,8 +40,9 @@ import { canOpenResult, offerResultReentry, reentryMenuForProgram } from '../../
 import { modelWallGroups } from '../../utils/modelThumbnails';
 import { useAppPreviewClips, usePreviewHover } from '../../hooks/useAppPreviewClips';
 import ModelWall from './ModelWall';
+import ShipAppMap from './ShipAppMap';
 import {
-  FAILED_STATUSES, addAcknowledgedFailures, failureReason, groupConsecutiveRuns, inputFileLabel, resultHighlight, unresolvedFailures,
+  FAILED_STATUSES, SESSION_GAP_MS, addAcknowledgedFailures, failureReason, groupConsecutiveRuns, inputFileLabel, resultHighlight, unresolvedFailures,
 } from '../../utils/dashboardResults';
 import { CardArt, resolveCardArt } from '../../components/ui/cardArt';
 import {
@@ -666,7 +668,11 @@ const ResultGroupRow = ({ group, expanded, onToggle, onDetail }) => {
   const status = statusOf(head);
   const Icon = status.icon;
   const count = runs.length;
-  const subtitle = inputFileLabel(head) || head.project_name || '이름 없는 프로젝트';
+  // 입력이 섞인 묶음(같은 앱을 30분 안에 이어서 돌림)은 서로 다른 입력 파일 이름을 '외 N' 으로 줄인다
+  const inputNames = [...new Set(runs.map(r => inputFileLabel(r)).filter(Boolean))];
+  const subtitle = group.mixed
+    ? (inputNames.length > 1 ? `${inputNames[0]} 외 ${inputNames.length - 1}` : inputNames[0] || head.project_name || '이름 없는 프로젝트')
+    : inputFileLabel(head) || head.project_name || '이름 없는 프로젝트';
   const oldest = runs[runs.length - 1];
   const timeTitle = count > 1
     ? `${formatAbsolute(oldest.created_at)} ~ ${formatAbsolute(head.created_at)} · ${count}회 실행`
@@ -696,8 +702,8 @@ const ResultGroupRow = ({ group, expanded, onToggle, onDetail }) => {
             onClick={onToggle}
             aria-expanded={expanded}
             aria-controls={listId}
-            title={expanded ? '회차 접기' : `같은 입력으로 ${count}번 실행 — 회차별로 보기`}
-            className="mr-1 inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md bg-slate-100 px-1.5 text-[11px] font-bold tabular-nums text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            title={expanded ? '회차 접기' : `${group.mixed ? '이어서' : '같은 입력으로'} ${count}번 실행 — 회차별로 보기`}
+            className="mr-1 inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md bg-slate-100 px-1.5 text-[11px] font-bold tabular-nums text-slate-600 transition-colors hover:bg-slate-200 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           >
             ×{count}
             <ChevronDown size={13} className={`transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
@@ -726,7 +732,8 @@ const ResultGroupRow = ({ group, expanded, onToggle, onDetail }) => {
                 >
                   <RunIcon size={13} className={`shrink-0 ${runStatus.cls}`} aria-label={runStatus.label} />
                   <span className="w-10 shrink-0 font-semibold tabular-nums text-slate-500">{count - index}회차</span>
-                  <span className="min-w-0 flex-1 truncate tabular-nums text-slate-600">{formatAbsolute(run.created_at)}</span>
+                  <span className={`${group.mixed ? 'shrink-0' : 'min-w-0 flex-1 truncate'} tabular-nums text-slate-600`}>{formatAbsolute(run.created_at)}</span>
+                  {group.mixed && <span className="min-w-0 flex-1 truncate text-slate-500">{inputFileLabel(run) || run.project_name}</span>}
                   <HighlightChip highlight={resultHighlight(run)} />
                   <ChevronRight size={13} className="shrink-0 text-slate-300 group-hover/run:text-blue-600" />
                 </button>
@@ -960,7 +967,7 @@ export default function Dashboard() {
   });
   const { showToast } = useToast();
   const { employeeId, user } = useAuth();
-  const { setCurrentMenu } = useNavigation();
+  const { currentMenu, setCurrentMenu } = useNavigation();
   const { favorites, toggleFavorite } = useFavorites();
   const { setAssessmentPageState } = useAnalysisPageState();
   const { apps: catalogue, getBlock, isBlockedFor } = useAppCatalogue();
@@ -1219,10 +1226,10 @@ export default function Dashboard() {
   const openFailures = unresolvedFailures(recentFailures, history, ackFailureIds);
   const pinnedFailures = openFailures.slice(0, PINNED_FAILURE_MAX);
   const pinnedIds = new Set(pinnedFailures.map(p => p.id));
-  // 고정 실패는 각자 한 줄, 나머지는 같은 앱·같은 입력의 연속 실행을 묶는다. 개수 제한은 '줄' 기준.
+  // 고정 실패는 각자 한 줄, 나머지는 같은 앱의 연속 실행을 묶는다(같은 입력, 또는 30분 안에 이어서 돌림). 개수 제한은 '줄' 기준.
   const resultGroups = [
     ...pinnedFailures.map(p => ({ id: p.id, head: p, runs: [p] })),
-    ...groupConsecutiveRuns(history.filter(p => !pinnedIds.has(p.id)), inputFileLabel),
+    ...groupConsecutiveRuns(history.filter(p => !pinnedIds.has(p.id)), inputFileLabel, { sessionGapMs: SESSION_GAP_MS }),
   ].slice(0, RECENT_RESULT_COUNT);
   const wallGroups = modelWallGroups(groupConsecutiveRuns(history, inputFileLabel), RECENT_RESULT_COUNT);
   const describeWallGroup = ({ head }) => ({
@@ -1277,7 +1284,7 @@ export default function Dashboard() {
             drawDelay={150}
           />
         </div>
-        <div className="relative flex flex-col gap-3 px-5 py-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative flex flex-col gap-3 px-5 py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
             <h1 className="truncate text-xl font-extrabold tracking-tight text-white">{firstName}님, 오늘 작업을 시작하세요</h1>
             <p className="mt-0.5 text-xs font-medium text-blue-100">
@@ -1534,6 +1541,16 @@ export default function Dashboard() {
           </Card>
         </div>
       </div>
+
+      {/* ── 선박 App 지도 — 내 작업 아래, 참고 지표 위(2026-12-07: 맨 아래면 첫 화면에 머리조차 안 보여 자리를 바꿈). 데이터(내 기록)는 '내 해석 기록' 보기를 열 때만 받는다 ── */}
+      <ShipAppMap
+        catalogue={catalogue}
+        employeeId={employeeId}
+        active={currentMenu === 'Dashboard'}
+        refreshKey={historyToken}
+        onOpenApp={openApp}
+        onAllApps={() => setCurrentMenu('File-Based Apps')}
+      />
 
       {/* ── 참고 지표 — 제목은 위 두 섹션과 같은 틀, 본문은 그림자 없는 평평한 띠로 한 단계 물러나 보이게 ── */}
       <section aria-labelledby="dashboard-reference-title" className="mt-4">

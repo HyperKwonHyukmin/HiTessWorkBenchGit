@@ -13,6 +13,7 @@ import { AlertCircle, Loader2, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { getDrawingBookParams, buildLugGeometry } from '../../api/analysis';
 import { LOAD_COLORS, boundaryLines, changedFields, designLoadSummary, parseFieldValue } from '../../utils/lugGeometry';
 import { LUGSHELL_EDIT_LIMITS, lugshellLoadArrows, validateLugshellForm } from '../../utils/lugshellEdits';
+import { DEFAULT_SAFETY_FACTOR, designMinFy, lugAllowables, safetyFactorError, safetyFactorValue } from '../../utils/lugCriteria';
 import LugGeometryView from './LugGeometryView';
 
 const errText = (err) => {
@@ -49,6 +50,7 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
   const [focusCase, setFocusCase] = useState(null);
   const [hoverCase, setHoverCase] = useState(null);
   const [meshSize, setMeshSize] = useState('10');
+  const [safetyFactor, setSafetyFactor] = useState(String(DEFAULT_SAFETY_FACTOR)); // 판정 안전율(허용응력 = fy / 안전율)
   const seq = useRef(0);
   const newCaseNo = useRef(0);
   const initialRef = useRef(initial);
@@ -75,14 +77,15 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
         // 새 케이스 번호는 남은 것 중 가장 큰 번호 다음 — 개수로 세면 중간을 지운 뒤 번호가 겹친다
         newCaseNo.current = restored.reduce((m, c) => Math.max(m, Number(/^LC_NEW(\d+)$/.exec(String(c.id))?.[1] || 0)), 0);
         setMeshSize(saved?.meshSize || String(r.data.design?.analysis?.mesh_size ?? 10));
+        setSafetyFactor(saved?.safetyFactor || String(DEFAULT_SAFETY_FACTOR));
       })
       .catch((e) => { if (!cancelled) setError(errText(e)); });
     return () => { cancelled = true; };
   }, [pdfPage]);
 
   useEffect(() => {
-    if (base && pdfPage != null) onPersist?.({ pdfPage, values, cases, meshSize });
-  }, [base, pdfPage, values, cases, meshSize]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (base && pdfPage != null) onPersist?.({ pdfPage, values, cases, meshSize, safetyFactor });
+  }, [base, pdfPage, values, cases, meshSize, safetyFactor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parsed = useMemo(() => {
     if (!base) return {};
@@ -143,8 +146,10 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
     const m = Number(meshSize);
     if (!(m >= MESH_LIMITS[0] && m <= MESH_LIMITS[1])) e.mesh = `${MESH_LIMITS[0]}~${MESH_LIMITS[1]} mm`;
     if (!cases.length) e.cases = '케이스가 하나는 있어야 합니다';
+    const sfErr = safetyFactorError(safetyFactor);
+    if (sfErr) e.safety_factor = sfErr;
     return e;
-  }, [loadForm, holeD, cases, meshSize]);
+  }, [loadForm, holeD, cases, meshSize, safetyFactor]);
   const arrows = useMemo(() => lugshellLoadArrows(loadSummary, loadForm)
     .map((a) => ({ ...a, color: LOAD_COLORS[a.index % LOAD_COLORS.length] })), [loadSummary, loadForm]);
   const fixedLines = useMemo(() => (design ? boundaryLines(design).map((b) => [...b.line, b.out]) : null), [design]);
@@ -160,18 +165,21 @@ export function useLugParamWork({ item, initial = null, onPersist = null }) {
   const payload = useMemo(() => ({
     values: parsed,
     meshSize: Number(meshSize),
+    safetyFactor: safetyFactorValue(safetyFactor),
     cases: casesChanged ? cases.map((c) => ({
       id: c.id, alpha_deg: Number(c.alpha_deg), beta_deg: Number(c.beta_deg),
       ...(String(c.p_kn).trim() !== '' ? { p_kn: Number(c.p_kn) } : {}),
     })) : null,
-  }), [parsed, meshSize, casesChanged, cases]);
+  }), [parsed, meshSize, safetyFactor, casesChanged, cases]);
+  const fy = useMemo(() => designMinFy(design), [design]);
+  const allowables = useMemo(() => lugAllowables(fy, safetyFactorValue(safetyFactor)), [fy, safetyFactor]);
   const signature = useMemo(() => JSON.stringify(payload), [payload]);
 
   return {
     item, base, values, setValues, parsed, changed, design, mass, error, shapeError, busy, marks,
     focusField, setFocusField, hoverField, setHoverField, shownField: hoverField ?? focusField,
     cases, setCases, focusCase, setFocusCase, hoverCase, setHoverCase, shownCase: hoverCase ?? focusCase,
-    meshSize, setMeshSize, resetValues,
+    meshSize, setMeshSize, resetValues, safetyFactor, setSafetyFactor, fy, allowables,
     loadSummary, loadErrors, loadsOk: Object.keys(loadErrors).length === 0, arrows, fixedLines, fixedCount, wallFixed,
     casesChanged, pKNText, payload, signature, newCaseNo,
     ready: Boolean(base) && !busy && !shapeError,
@@ -249,7 +257,7 @@ export function LugShapeFields({ work }) {
 export function LugLoadsForm({ work }) {
   const {
     base, cases, setCases, loadErrors, shownCase, setFocusCase, setHoverCase, casesChanged, pKNText,
-    fixedCount, wallFixed, meshSize, setMeshSize, newCaseNo,
+    fixedCount, wallFixed, meshSize, setMeshSize, newCaseNo, safetyFactor, setSafetyFactor, fy, allowables,
   } = work;
   if (!base) return null;
   const [aLo, aHi] = LUGSHELL_EDIT_LIMITS.alpha_deg;
@@ -338,6 +346,24 @@ export function LugLoadsForm({ work }) {
         <p className="text-slate-600">
           {wallFixed ? `바닥(높이 0)과 벽 쪽 세로 변에 닿는 판 ${fixedCount}장 고정` : `바닥(높이 0)에 닿는 판 ${fixedCount}장 고정`}
         </p>
+      </section>
+      <section>
+        <h3 className="font-semibold text-slate-800 mb-1">판정 기준</h3>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-slate-600">
+            안전율
+            {loadErrors.safety_factor && <span className="block text-[11px] text-rose-700">{loadErrors.safety_factor}</span>}
+          </span>
+          <input type="text" inputMode="decimal" value={safetyFactor} onChange={(e) => setSafetyFactor(e.target.value)} aria-label="안전율"
+            placeholder={String(DEFAULT_SAFETY_FACTOR)}
+            className={`w-20 mr-5 ${inputCls} ${loadErrors.safety_factor ? 'border-rose-400 bg-rose-50' : 'border-slate-300 bg-white'}`} />
+        </div>
+        {allowables && !loadErrors.safety_factor ? (
+          <p className="mt-1 text-slate-600 leading-snug">
+            허용응력 <span className="font-mono">{allowables.sigma.toFixed(0)}</span> MPa (fy {fy} ÷ 안전율).
+            <span className="block text-[11px] text-slate-500">전단과 용접 {allowables.shear.toFixed(0)}, 핀 구멍 지압 {allowables.bearing.toFixed(0)} MPa. 수계산과 해석 결과 모두 이 값으로 판정합니다.</span>
+          </p>
+        ) : null}
       </section>
       <section>
         <h3 className="font-semibold text-slate-800 mb-1">메시</h3>

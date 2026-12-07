@@ -15,29 +15,39 @@ const parseInfo = (value) => {
   }
 };
 
+/** '내 작업' 목록에서 입력이 달라도 한 묶음으로 보는 간격(같은 앱을 이어서 돌린 한 차례 작업) */
+export const SESSION_GAP_MS = 30 * 60 * 1000;
+
 /**
  * 같은 앱 · 같은 입력으로 **연달아** 돌린 실행을 한 묶음으로 만든다.
  * - 실패는 묶지 않는다 — 건마다 사유와 '새로 시작' 동작이 따로 필요하다.
  * - 연속일 때만 묶는다. 사이에 다른 작업이 끼면 시간 순서가 거짓말이 되므로 따로 둔다.
  * - inputKey 가 없는(입력 파일을 못 찾은) 실행은 프로젝트명이 매번 달라 묶지 않는다.
- * 반환: [{ id, head(가장 최근), runs(최신순) }]
+ * - sessionGapMs 를 주면 입력이 다르거나 없어도, 같은 앱의 성공 실행이 그 간격 안에 이어지면 묶는다
+ *   (2026-12-07: DrawingToAnalysis 는 한 번에 모델 만들기와 풀기 기록 2건이 남아 '내 작업' 8줄이 번갈아 찼다).
+ *   이때 mixed = true 이고 화면은 회차마다 입력 파일을 보인다. 3D 보기처럼 모델별로 봐야 하는 곳은 주지 않는다.
+ * 반환: [{ id, head(가장 최근), runs(최신순), inputKey, mixed }]
  */
-export function groupConsecutiveRuns(records, inputKeyOf) {
+export function groupConsecutiveRuns(records, inputKeyOf, { sessionGapMs = 0 } = {}) {
   const groups = [];
   for (const record of records || []) {
     const inputKey = inputKeyOf(record);
     const last = groups[groups.length - 1];
-    const groupable = inputKey && !FAILED_STATUSES.has(record.status);
-    if (
-      groupable && last
-      && last.inputKey === inputKey
-      && last.head.program_name === record.program_name
-      && !FAILED_STATUSES.has(last.head.status)
-    ) {
+    const failed = FAILED_STATUSES.has(record.status);
+    const sameApp = last && last.head.program_name === record.program_name && !FAILED_STATUSES.has(last.head.status) && !failed;
+    if (sameApp && inputKey && !last.mixed && last.inputKey === inputKey) {
       last.runs.push(record);
       continue;
     }
-    groups.push({ id: record.id, head: record, runs: [record], inputKey: groupable ? inputKey : null });
+    if (sameApp && sessionGapMs > 0) {
+      const gap = Date.parse(last.runs[last.runs.length - 1].created_at) - Date.parse(record.created_at);
+      if (gap >= 0 && gap <= sessionGapMs) {
+        last.runs.push(record);
+        if (last.inputKey !== inputKey || !inputKey) { last.mixed = true; last.inputKey = null; }
+        continue;
+      }
+    }
+    groups.push({ id: record.id, head: record, runs: [record], inputKey: inputKey && !failed ? inputKey : null, mixed: false });
   }
   return groups;
 }

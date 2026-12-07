@@ -832,7 +832,8 @@
    "swl_t": 5.0,
    "analysable": true,
    "note": null,
-   "convertible": false
+   "convertible": false,
+   "params": "params/E-5.json"
   },
   {
    "code": "D-25-25R",

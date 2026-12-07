@@ -665,3 +665,107 @@ test('ciiMatchForWorkspace: 다른 작업 폴더의 CII 짝짓기는 쓰지 않�
   // 작업 폴더 표시가 없는 응답(옛 모양)은 어느 폴더 것인지 몰라 쓰지 않는다
   assert.equal(ciiMatchForWorkspace({ ciis: [] }, 'ws-A'), null);
 });
+
+// ── CII 선체 휨과 가속도 → Displacement, Acceleration (2026-12-04) ──
+import { planCiiGlobals, applyCiiGlobals, markSources as markSrc, srcKey as sk, sourceOf as srcOf } from './psaReport.js';
+
+const SEA = { hull: { hog: 0.81, sag: -0.87, sun: 0.29, cold: -0.47, nodes: 10, total: 10 }, accel: { x: 0.31, y: 1.255, z: 0.579, blocks: 1, total: 1 } };
+const TERM = { hull: { hog: 0.55, sag: -0.5, sun: 0.29, cold: -0.47, nodes: 10, total: 10 }, accel: { x: 0.155, y: 0.6275, z: 0.2895, blocks: 1, total: 1 } };
+const COMP = { hull: { hog: 0.81, sag: -0.87, nodes: 28, total: 202 }, accel: { x: 0.345, y: 1.391, z: 0.429, blocks: 7, total: 8 } };
+function ciiSetup(byLine) {
+  let s = createDefaultInput();
+  s = { ...s, displacement: Object.fromEntries(Object.keys(s.displacement).map(k => [k, ''])),
+    accelLoads: s.accelLoads.map(a => ({ ...a, x: '', y: '', z: '' })) };
+  const ciis = [];
+  s = { ...s, lines: s.lines.map(l => {
+    const inputs = byLine[l.lineNo];
+    if (!inputs) return l;
+    const file = `CII/${l.lineNo}.CII`;
+    ciis.push({ file, inputs: { notes: [], ...inputs } });
+    return { ...l, cii: file };
+  }) };
+  return { s, match: { ciis, lines: {} } };
+}
+
+test('CII 선체 휨과 가속도 — 큰 값 Sea-going, 작은 값 Terminal, COMP.RM 은 Compressor Room (3441 TD 값)', () => {
+  const { s, match } = ciiSetup({ TD01: TERM, TD02: SEA, TD03: TERM, TD05: SEA, [COMP_RM]: COMP });
+  const plan = planCiiGlobals(s, match);
+  assert.deepEqual(plan.disp, { tdSeaHog: '0.81', tdSeaSag: '-0.87', tdTermHog: '0.55', tdTermSag: '-0.50', crSeaHog: '0.81', crSeaSag: '-0.87', sun: '0.29', cold: '-0.47' });
+  const byRow = Object.fromEntries(plan.accel.map(a => [a.cond, [a.x, a.y, a.z]]));
+  assert.deepEqual(byRow, { sea: ['0.31', '1.255', '0.579'], terminal: ['0.155', '0.6275', '0.2895'], comp: ['0.345', '1.391', '0.429'] });
+  assert.equal(plan.accel.find(a => a.cond === 'terminal').uid, s.accelLoads[1].uid); // Terminal Condition 줄
+  assert.equal(plan.accel.find(a => a.cond === 'comp').uid, s.accelLoads[2].uid);
+  assert.deepEqual(plan.notes, []);
+  assert.equal(plan.rows.find(r => r.lineNo === 'TD01').dispCond, 'terminal');
+
+  const { input, changed } = applyCiiGlobals(s, plan);
+  assert.deepEqual(changed, { disp: 8, accel: 9 });
+  assert.equal(input.displacement.tdTermSag, '-0.50');
+  assert.equal(srcOf(input, sk.disp('tdTermSag')), 'cii');
+  assert.equal(input.accelLoads[1].y, '0.6275');
+  assert.equal(srcOf(input, sk.row('accelLoads', s.accelLoads[1].uid, 'y')), 'cii');
+  // 같은 계획을 다시 넣어도 바뀌는 것 없음
+  assert.deepEqual(applyCiiGlobals(input, plan).changed, { disp: 0, accel: 0 });
+});
+
+test('CII 선체 휨 — 값 한 가지면 Sea-going 만, 직접 고친 칸은 덮지 않음', () => {
+  const { s: s0, match } = ciiSetup({ TD02: SEA, TD04: { ...SEA, accel: undefined } });
+  const s = markSrc({ ...s0, displacement: { ...s0.displacement, tdSeaHog: '0.9' } }, [sk.disp('tdSeaHog')]);
+  const plan = planCiiGlobals(s, match);
+  assert.equal(plan.disp.tdTermHog, undefined);
+  const { input } = applyCiiGlobals(s, plan);
+  assert.equal(input.displacement.tdSeaHog, '0.9');
+  assert.equal(srcOf(input, sk.disp('tdSeaHog')), 'user');
+  assert.equal(input.displacement.tdSeaSag, '-0.87');
+});
+
+test('CII 선체 휨 — 묶음이 줄면 옛 Terminal 칸의 초록을 떼고 값은 둔다', () => {
+  const { s, match } = ciiSetup({ TD01: TERM, TD02: SEA });
+  const first = applyCiiGlobals(s, planCiiGlobals(s, match)).input;
+  assert.equal(srcOf(first, sk.disp('tdTermHog')), 'cii');
+  const onlySea = { ...match, ciis: match.ciis.filter(c => !c.file.includes('TD01')) };
+  const lines = first.lines.map(l => (l.lineNo === 'TD01' ? { ...l, cii: '' } : l));
+  const r = applyCiiGlobals({ ...first, lines }, planCiiGlobals({ ...first, lines }, onlySea));
+  assert.equal(r.input.displacement.tdTermHog, '0.55');
+  assert.equal(srcOf(r.input, sk.disp('tdTermHog')), '');
+  assert.equal(srcOf(r.input, sk.disp('tdSeaHog')), 'cii');
+  assert.equal(r.changed.stale, 5); // Terminal Hog, Sag + Terminal 가속도 X, Y, Z
+});
+
+test('CII 선체 휨 — 값이 세 가지면 Trunk Deck 줄을 채우지 않고 알림, 표에 줄이 없으면 알림', () => {
+  const MID = { hull: { hog: 0.7, sag: -0.7, nodes: 1, total: 1 } };
+  const { s, match } = ciiSetup({ TD01: TERM, TD02: SEA, TD03: MID });
+  const plan = planCiiGlobals(s, match);
+  assert.equal(plan.disp.tdSeaHog, undefined);
+  assert.ok(plan.notes.some(n => n.includes('3가지') && n.includes('TD03')));
+  const noTerm = { ...s, accelLoads: s.accelLoads.filter(a => !/Terminal/.test(a.loadCondition)) };
+  const p2 = planCiiGlobals(noTerm, match);
+  assert.ok(p2.notes.some(n => n.includes('Terminal 줄이 표에 없어')));
+});
+
+
+// ── 노란 칸 이유와 단계별 출처 개수 (2026-12-04) ──
+import { defaultCellReasons as reasonsOf, sourceCounts as countsOf } from './psaReport.js';
+test('노란 칸 이유 — COMP.RM Line 이 없으면 Compressor Room 줄, 위치 표는 CII 에 없는 값', () => {
+  const { s: s0, match } = ciiSetup({ TD01: TERM, TD02: SEA });
+  const s1 = { ...s0, lines: s0.lines.filter(l => l.lineNo !== COMP_RM) };
+  const plan = planCiiGlobals(s1, match);
+  const { input } = applyCiiGlobals(s1, plan);
+  // 위 ciiSetup 은 선체 휨과 가속도 칸을 비워 두므로 Compressor Room 견본값을 되살린다
+  const s = { ...input, displacement: { ...input.displacement, crSeaHog: '0.81', crSeaSag: '-0.87' },
+    accelLoads: input.accelLoads.map((a, i) => (i === 2 ? { ...a, x: '0.345', y: '1.391', z: '0.429' } : a)) };
+  const disp = reasonsOf(s, 'displacement', planCiiGlobals(s, match));
+  assert.deepEqual(disp.map(r => r.key), ['d:crSeaHog', 'd:crSeaSag']);
+  assert.match(disp[0].reason, /COMP\.RM Line 이 없어/);
+  assert.match(disp[0].label, /Compressor Room Sea-going Hogging/);
+  const acc = reasonsOf(s, 'accel', planCiiGlobals(s, match));
+  assert.ok(acc.filter(r => r.key.startsWith('accelPositions:')).every(r => /CII 에 없는 값/.test(r.reason)));
+  const compX = acc.find(r => r.key === sk.row('accelLoads', s.accelLoads[2].uid, 'x'));
+  assert.match(compX.reason, /COMP\.RM Line 이 없어/);
+  assert.ok(acc.filter(r => /:(loadCondition|lines)$/.test(r.key)).every(r => /글자 견본/.test(r.reason)));
+  // CII 가 없으면 견본값이라고만 말한다
+  assert.ok(reasonsOf(createDefaultInput(), 'displacement', null).every(r => /CII 를 올리지 않아/.test(r.reason)));
+  // 범례 개수는 그 단계 칸만
+  assert.deepEqual(countsOf(s, 'displacement'), { user: 0, cii: 6 });
+  assert.equal(countsOf(s, 'scope').cii, 0);
+});

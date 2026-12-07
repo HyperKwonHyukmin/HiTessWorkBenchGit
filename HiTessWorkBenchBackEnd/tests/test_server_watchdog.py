@@ -1,22 +1,28 @@
 """L2 워치독(server_watchdog.py) 테스트 — 실제 프로세스·실제 재기동 없이 돌린다.
 
+2026-12-07 계획 81 — 관리 프로그램 판정에 cwd 와 경로 대조, 되살리기는 pythonw server_manager.py --hidden.
+맨 아래 '계획 81' 절이 새 시험(LogBook 저장소 backend/tests/test_server_watchdog.py 와 같은 내용).
+
 server_watchdog 는 작업 스케줄러가 5분마다 실행하는 단발 스크립트다. 여기서
 검증하는 것은 네 가지다: L1 이 살아있는가(판독 불가를 죽음과 구분), 재기동
 이력이 창(window) 안에서 몇 번인가, 그래서 무엇을 할 것인가, 그리고 되살릴
 때 자식을 콘솔·job object 에서 떼어내는가.
 
 ⚠ revive() 는 어떤 테스트에서도 실제로 프로세스를 만들지 않는다 — 만들면
-HiTESS_Server.bat 이 새 콘솔에서 uvicorn 을 띄운다. revive() 는 spawn 을
+관리 프로그램이 숨김 모드로 uvicorn 을 띄운다. revive() 는 spawn 을
 주입받으므로 argv 와 creationflags 만 대역으로 관측하고, main() 경로 테스트는
 revive 자체를 대역으로 갈아끼운다.
 """
 import json
 import subprocess
+import sys
+from pathlib import Path
 
 import psutil
 import pytest
 
-import server_watchdog
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import server_watchdog  # noqa: E402
 from server_watchdog import (
     MANAGER_ALIVE,
     MANAGER_DEAD,
@@ -34,10 +40,17 @@ from server_watchdog import (
 class FakeProc:
     """psutil.Process 대역 — classify_manager 가 쓰는 두 메서드만 갖는다."""
 
-    def __init__(self, cmdline=None, running=True, raises=None):
+    def __init__(self, cmdline=None, running=True, raises=None, cwd=None, cwd_raises=None):
         self._cmdline = cmdline or []
         self._running = running
         self._raises = raises          # cmdline() 이 던질 예외
+        self._cwd = str(server_watchdog.BASE_DIR) if cwd is None else cwd
+        self._cwd_raises = cwd_raises
+
+    def cwd(self):
+        if self._cwd_raises is not None:
+            raise self._cwd_raises
+        return self._cwd
 
     def is_running(self):
         return self._running
@@ -51,9 +64,16 @@ class FakeProc:
 class FakeScanned:
     """psutil.process_iter(['cmdline']) 가 주는 항목의 대역."""
 
-    def __init__(self, pid, cmdline):
+    def __init__(self, pid, cmdline, cwd=None, cwd_raises=None):
         self.pid = pid
         self.info = {"cmdline": cmdline}
+        self._cwd = str(server_watchdog.BASE_DIR) if cwd is None else cwd
+        self._cwd_raises = cwd_raises
+
+    def cwd(self):
+        if self._cwd_raises is not None:
+            raise self._cwd_raises
+        return self._cwd
 
 
 class Recorder:
@@ -124,7 +144,7 @@ def test_manager_alive_when_cmdline_matches():
 def test_manager_alive_ignores_cmdline_case():
     # 경로 대소문자는 Windows 에서 보존되지 않는다 — 대소문자를 따지면
     # 살아있는 L1 을 죽었다고 판정할 수 있다.
-    proc = FakeProc(["C:\\Python\\PYTHONW.EXE", "C:\\Coding\\Server_Manager.PY"])
+    proc = FakeProc(["C:\\Python\\PYTHONW.EXE", str(server_watchdog.BASE_DIR / "Server_Manager.PY")])
 
     assert classify_manager(4321, proc_factory=lambda pid: proc) == MANAGER_ALIVE
 
@@ -187,7 +207,7 @@ def test_manager_unreadable_when_lookup_is_denied():
 def test_scan_finds_manager_by_cmdline():
     procs = [
         FakeScanned(100, ["C:\\Windows\\explorer.exe"]),
-        FakeScanned(200, ["python.exe", "C:\\Coding\\server_manager.py"]),
+        FakeScanned(200, ["python.exe", str(server_watchdog.MANAGER_SCRIPT)]),
     ]
 
     assert find_manager_by_scan(proc_iter=lambda attrs: procs) == 200
@@ -206,7 +226,7 @@ def test_scan_ignores_processes_with_unreadable_cmdline():
 
 
 def test_scan_ignores_case():
-    procs = [FakeScanned(200, ["PYTHONW.EXE", "C:\\Coding\\Server_Manager.PY"])]
+    procs = [FakeScanned(200, ["PYTHONW.EXE", str(server_watchdog.BASE_DIR / "Server_Manager.PY")])]
 
     assert find_manager_by_scan(proc_iter=lambda attrs: procs) == 200
 
@@ -343,37 +363,35 @@ def test_record_swallows_write_failure(tmp_path):
 
 
 # ── revive(): 콘솔·job object 에서 떼어내기 ─────────────────────────────
-def test_revive_spawns_launcher_with_empty_window_title():
-    # `start` 의 첫 인자는 창 제목이다. "" 를 빼면 경로에 공백이 있을 때
-    # start 가 런처 경로를 창 제목으로 먹고 아무것도 실행하지 않는다.
+def test_revive_spawns_hidden_manager_with_pythonw():
+    # 계획 81 — bat 을 cmd 창으로 띄우지 않고 pythonw 로 관리 프로그램을 숨김 모드로 바로 띄운다.
     spawn = Recorder()
 
-    server_watchdog.revive(spawn=spawn)
+    server_watchdog.revive(spawn=spawn, log=lambda *a: None)
 
     (argv,), kwargs = spawn.calls[0]
-    assert argv[1:] == ["/c", "start", "", str(server_watchdog.LAUNCHER)]
-    assert argv[0].lower().endswith("cmd.exe")      # COMSPEC 사용
+    assert argv == [str(server_watchdog.PYTHONW), str(server_watchdog.MANAGER_SCRIPT), "--hidden"]
+    assert argv[0].lower().endswith("pythonw.exe")
     assert kwargs["cwd"] == str(server_watchdog.BASE_DIR)
 
 
 def test_revive_detaches_from_console_and_job():
     # DETACHED_PROCESS: 워치독은 곧 종료되므로 자식이 딸려 죽으면 안 된다.
     # CREATE_BREAKAWAY_FROM_JOB: 스케줄러가 태스크를 job object 로 묶는데,
-    # 되살린 L1 이 그 안에 남으면 ExecutionTimeLimit(5분) 만료 때 스케줄러가
-    # 방금 되살린 L1 과 uvicorn 을 도로 죽인다.
+    # 되살린 관리 프로그램이 그 안에 남으면 ExecutionTimeLimit(5분) 만료 때 도로 죽는다.
     spawn = Recorder()
 
-    server_watchdog.revive(spawn=spawn)
+    server_watchdog.revive(spawn=spawn, log=lambda *a: None)
 
     flags = spawn.calls[0][1]["creationflags"]
     assert flags & subprocess.DETACHED_PROCESS
     assert flags & subprocess.CREATE_BREAKAWAY_FROM_JOB
 
 
-def test_revive_retries_without_breakaway_when_job_forbids_it():
-    # job 이 breakaway 를 불허하면 Popen 이 OSError 를 낸다. 폴백이 없으면
-    # 재기동이 통째로 실패한다 — 콘솔 분리만이라도 유지하고 다시 시도한다.
+def test_revive_retries_without_breakaway_and_records_it():
+    # job 이 breakaway 를 불허하면 플래그를 낮춰 다시 시도하되, job 에 남아 5분 뒤 죽을 수 있으므로 기록한다.
     attempts = []
+    logged = []
 
     def spawn(argv, **kwargs):
         attempts.append((argv, kwargs["creationflags"]))
@@ -381,12 +399,13 @@ def test_revive_retries_without_breakaway_when_job_forbids_it():
             raise OSError("breakaway not permitted")
         return object()
 
-    server_watchdog.revive(spawn=spawn)
+    server_watchdog.revive(spawn=spawn, log=lambda event, detail: logged.append(event))
 
     assert len(attempts) == 2
     assert attempts[0][0] == attempts[1][0]                     # 같은 명령
-    assert attempts[1][1] == subprocess.DETACHED_PROCESS        # 플래그만 낮춘다
+    assert attempts[1][1] & subprocess.DETACHED_PROCESS
     assert not attempts[1][1] & subprocess.CREATE_BREAKAWAY_FROM_JOB
+    assert logged == ["watchdog_revive_no_breakaway"]
 
 
 def test_revive_propagates_failure_when_fallback_also_fails():
@@ -395,7 +414,7 @@ def test_revive_propagates_failure_when_fallback_also_fails():
         raise OSError("cmd not found")
 
     with pytest.raises(OSError):
-        server_watchdog.revive(spawn=spawn)
+        server_watchdog.revive(spawn=spawn, log=lambda *a: None)
 
 
 # ── wait_for_recovery: 콜드 스타트를 기다린다 ───────────────────────────
@@ -545,7 +564,7 @@ def test_main_gives_up_after_too_many_revives(isolated_main, monkeypatch):
 def test_main_aborts_when_launcher_is_missing(isolated_main, monkeypatch, tmp_path):
     # 런처가 없어도 cmd 자체는 정상 실행되므로 오류가 아무도 안 보는 콘솔에만
     # 찍힌다. 선검사가 없으면 재기동 예산 3회를 조용히 소진하고 giveup 한다.
-    monkeypatch.setattr(server_watchdog, "LAUNCHER", tmp_path / "없는런처.bat")
+    monkeypatch.setattr(server_watchdog, "MANAGER_SCRIPT", tmp_path / "없는_server_manager.py")
 
     rc = server_watchdog.main()
 
@@ -597,3 +616,48 @@ def test_main_reports_failure_when_revive_does_not_recover(isolated_main):
     assert rc == 1
     assert isolated_main["events"][-1][1] == "watchdog_revive_result"
     assert isolated_main["events"][-1][2] == {"recovered": False}
+
+
+# ── 계획 81: 145 에는 LogBook 관리 프로그램도 server_manager.py 다 ──────────
+LB_DIR = r"C:\KHM\Logbook\backend"
+
+
+def test_logbook_manager_is_not_mistaken_for_ours():
+    # LogBook 관리 프로그램도 같은 이름을 자기 폴더에서 상대 경로로 띄운다. 이름만 보면 '살아 있음'으로 오인해
+    # WorkBench 관리 프로그램이 죽어도 되살리지 않는다(계획 81 검토에서 찾은 결함).
+    proc = FakeProc(["python.exe", "server_manager.py"], cwd=LB_DIR)
+
+    assert classify_manager(4321, proc_factory=lambda pid: proc) == MANAGER_DEAD
+
+
+def test_manager_unreadable_when_cwd_is_denied():
+    # 상대 경로인데 cwd 를 못 읽으면 어느 백엔드인지 모른다 → 살아 있는 쪽으로 기운다.
+    proc = FakeProc(["python.exe", "server_manager.py"], cwd_raises=psutil.AccessDenied(4321))
+
+    assert classify_manager(4321, proc_factory=lambda pid: proc) == MANAGER_UNREADABLE
+
+
+def test_absolute_path_needs_no_cwd():
+    proc = FakeProc(["pythonw.exe", str(server_watchdog.MANAGER_SCRIPT), "--hidden"],
+                    cwd_raises=psutil.AccessDenied(4321))
+
+    assert classify_manager(4321, proc_factory=lambda pid: proc) == MANAGER_ALIVE
+
+
+def test_scan_skips_logbook_manager():
+    procs = [FakeScanned(100, ["python.exe", "server_manager.py"], cwd=LB_DIR)]
+
+    assert find_manager_by_scan(proc_iter=lambda attrs: procs) is None
+
+
+def test_scan_finds_ours_after_logbook():
+    procs = [FakeScanned(100, ["python.exe", "server_manager.py"], cwd=LB_DIR),
+             FakeScanned(200, ["python.exe", "server_manager.py"])]
+
+    assert find_manager_by_scan(proc_iter=lambda attrs: procs) == 200
+
+
+def test_scan_leans_alive_when_cwd_is_unreadable():
+    procs = [FakeScanned(100, ["python.exe", "server_manager.py"], cwd_raises=psutil.AccessDenied(100))]
+
+    assert find_manager_by_scan(proc_iter=lambda attrs: procs) == 100

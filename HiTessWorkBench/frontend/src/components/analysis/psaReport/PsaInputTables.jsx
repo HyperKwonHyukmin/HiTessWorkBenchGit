@@ -8,7 +8,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { ArrowDown, ArrowUp, FileSpreadsheet, Plus, Trash2, X, ChevronDown, Lock } from 'lucide-react';
 import {
   PROCESS_FIELDS, VALUE_JOINS, MANIFOLD_SIZES, manifoldLoadsFor, manifoldSizeLabel,
-  isRealOrBlank, duplicateLineNos, isCompRm, srcKey, isDefaultCheckKey,
+  isRealOrBlank, duplicateLineNos, isCompRm, srcKey, isDefaultCheckKey, CII_COND_LABEL,
 } from '../../../utils/psaReport';
 
 // ── 격자 공용 ────────────────────────────────────────────────
@@ -24,6 +24,8 @@ const invalidField = 'bg-red-50 ring-2 ring-inset ring-red-400';
 // 검토용 Word 의 색(입력 파랑, 원본 파일 초록)과 같은 뜻. 칸 키 = utils/psaReport.js srcKey, 출처 = input.sources.
 // 바탕색은 inline style 로 준다(격자 칸의 bg-transparent 와 Tailwind 순서 다툼을 피하려고). 숫자 오류(빨강)가 있으면 오류 색이 먼저.
 export const SourceContext = createContext(() => '');
+// 노란 칸의 이유(칸 키 → 문장). 칸에 마우스를 올리면 보인다(2026-12-04, utils/psaReport.js defaultCellReasons).
+export const DefaultReasonContext = createContext(() => '');
 export const SOURCE_STYLE = {
   user: { bg: '#eff6ff', bar: 'border-l-[3px] border-l-blue-600', label: '직접 고친 값', chip: 'border-blue-300 bg-blue-50 text-blue-900', swatch: 'bg-blue-600' },
   cii: { bg: '#ecfdf5', bar: 'border-l-[3px] border-l-emerald-600', label: 'CII 에서 가져온 값', chip: 'border-emerald-300 bg-emerald-50 text-emerald-900', swatch: 'bg-emerald-600' },
@@ -32,10 +34,13 @@ export const SOURCE_STYLE = {
 export const DEFAULT_STYLE = { bg: '#fffbeb', bar: 'border-l-[3px] border-l-amber-500', label: '기본값 그대로(아직 고치지 않음)', chip: 'border-amber-300 bg-amber-50 text-amber-900', swatch: 'bg-amber-500' };
 function useSource(key, value) {
   const get = useContext(SourceContext);
+  const why = useContext(DefaultReasonContext);
   if (!key) return null;
   const s = SOURCE_STYLE[get(key)];
   if (s) return s;
-  return isDefaultCheckKey(key) && String(value ?? '').trim() !== '' ? DEFAULT_STYLE : null;
+  if (!isDefaultCheckKey(key) || String(value ?? '').trim() === '') return null;
+  const reason = why(key);
+  return reason ? { ...DEFAULT_STYLE, label: `노란 칸: ${reason}` } : DEFAULT_STYLE;
 }
 const srcProps = (src, invalid = false) => (src && !invalid
   ? { style: { backgroundColor: src.bg }, title: src.label, extra: src.bar }
@@ -45,10 +50,14 @@ export function useSourceStyle(key, invalid = false) {
   return srcProps(useSource(key), invalid);
 }
 
-/** 표 위 범례 — 칸 색의 뜻과 지금 개수. defaults = '기본값 그대로' 칸 수(그 표시를 쓰는 단계만, 아니면 null) */
-export function SourceLegend({ counts, defaults = null }) {
+/**
+ * 표 위 범례 — 칸 색의 뜻과 이 단계의 개수. defaults = '기본값 그대로' 칸 수(그 표시를 쓰는 단계만, 아니면 null).
+ * reasons = [{ key, label, reason }] — 있으면 노란 칸을 이유별로 묶어 아래 상자에 보인다.
+ */
+export function SourceLegend({ counts, defaults = null, reasons = null }) {
   return (
-    <p className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-700">
+    <div className="mb-4">
+    <p className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
       <span className="font-semibold text-slate-800">칸 색:</span>
       {Object.entries(SOURCE_STYLE).map(([k, s]) => (
         <span key={k} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${s.chip}`}>
@@ -62,8 +71,35 @@ export function SourceLegend({ counts, defaults = null }) {
       ) : (
         <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-600">색 없음: 기본값(보고서 견본)</span>
       )}
-      {defaults > 0 && <span className="text-slate-600">노란 칸은 견본 기본값입니다. 이 호선에 맞는지 확인하고 다른 값만 고치세요.</span>}
     </p>
+    {defaults > 0 && <DefaultReasons reasons={reasons} total={defaults} />}
+    </div>
+  );
+}
+
+// 노란 칸을 이유별로 묶는다. 칸 이름은 6개까지 보이고 나머지는 '외 n칸'.
+function DefaultReasons({ reasons, total }) {
+  const groups = [];
+  (reasons || []).forEach(r => {
+    const g = groups.find(x => x.reason === r.reason);
+    if (g) g.labels.push(r.label); else groups.push({ reason: r.reason, labels: [r.label] });
+  });
+  return (
+    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950">
+      <p className="font-bold">노란 칸 {total}개는 견본 기본값입니다. 이 호선과 같으면 그대로 두고, 다른 값만 고치세요.</p>
+      {groups.length > 0 && (
+        <ul className="mt-1.5 flex flex-col gap-1.5">
+          {groups.map(g => (
+            <li key={g.reason} className="leading-relaxed">
+              <span className="font-semibold">{g.reason || '이유를 정하지 못한 칸'}</span>
+              <span className="block text-amber-900">
+                {g.labels.length}칸: {g.labels.slice(0, 6).join(', ')}{g.labels.length > 6 ? ` 외 ${g.labels.length - 6}칸` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -473,10 +509,10 @@ function ValueCell({ cell: c0, onChange, label, col, srcKey: sk }) {
 export function ProcessTable({ input, onCellChange, onNotesChange }) {
   return (
     <div>
-      <GridTable minWidth={980} caption="Process conditions">
+      <GridTable minWidth={920} caption="Process conditions">
         <colgroup>
-          <col style={{ width: 110 }} />
-          {PROCESS_FIELDS.map(f => <col key={f.key} style={{ width: f.kind === 'value' ? 160 : 130 }} />)}
+          <col style={{ width: 100 }} />
+          {PROCESS_FIELDS.map(f => <col key={f.key} style={{ width: f.kind === 'value' ? 140 : 130 }} />)}
         </colgroup>
         <thead>
           <tr>
@@ -545,10 +581,10 @@ export function DisplacementTable({ input, onChange }) {
         <SectionTitle>선체 휨</SectionTitle>
         <GridTable minWidth={760} caption="Displacement, hogging and sagging">
           <colgroup>
+            <col style={{ width: 160 }} />
             <col style={{ width: 170 }} />
-            <col style={{ width: 170 }} />
-            <col style={{ width: 150 }} />
-            <col style={{ width: 150 }} />
+            <col style={{ width: 130 }} />
+            <col style={{ width: 130 }} />
             <col />
           </colgroup>
           <thead>
@@ -605,6 +641,79 @@ export function DisplacementTable({ input, onChange }) {
   );
 }
 
+// ── CII 에서 읽은 선체 휨과 가속도 (2026-12-04) ── 표의 초록 칸이 어느 Line 의 CII 에서 왔는지 보인다.
+// plan = utils/psaReport.js planCiiGlobals. kind = 'displacement' | 'accel'.
+const signed = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${Number(n).toFixed(2)}`);
+export function CiiDerivedPanel({ plan, kind }) {
+  const isDisp = kind === 'displacement';
+  const rows = plan.rows.filter(r => (isDisp ? r.hull : r.accel) || r.notes.length);
+  if (!rows.length) return null;
+  const condOf = (r) => (isDisp ? r.dispCond : r.accelCond);
+  const lineNotes = (r) => r.notes.filter(n => (isDisp ? /선체 휨/ : /가속도/).test(n));
+  const planNotes = plan.notes.filter(n => (isDisp ? /선체 휨|Sun/ : /가속도/).test(n));
+  const heads = isDisp ? ['Hogging', 'Sagging', 'Sun', 'Cold', '지지 쌍'] : ['X (U1)', 'Y (U2)', 'Z (U3)', '묶음'];
+  return (
+    <details open className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50/40">
+      <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-semibold text-emerald-900">
+        CII 에서 읽은 값 ({rows.length}개 Line) <span className="font-normal text-emerald-800">
+          {isDisp ? '선체 휨 = 지지 CNODE 강제 변위 DX ÷ 지지 Node X(m), Vector 1 Hogging, 2 Sagging, 3 Sun, 4 Cold' : '가속도 = UNIFORM 의 U1 X, U2 Y, U3 Z (g)'}
+        </span>
+      </summary>
+      <div className="overflow-x-auto px-4 pb-3">
+        <table className="w-full min-w-[720px] border-collapse bg-white text-sm">
+          <thead>
+            <tr>
+              <th className={th}>Line</th>
+              <th className={th}>CII</th>
+              <th className={th}>넣은 줄</th>
+              {heads.map(h => <th key={h} className={`${th} text-right`}>{h}</th>)}
+              <th className={th}>확인할 점</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => {
+              const v = isDisp ? r.hull : r.accel;
+              const notes = lineNotes(r);
+              const cond = condOf(r);
+              return (
+                <tr key={r.lineUid}>
+                  <td className={`${textCell} whitespace-nowrap font-semibold text-slate-800`}>{r.lineNo}</td>
+                  <td className={`${textCell} whitespace-nowrap`}>{r.file.split('/').pop()}</td>
+                  <td className={`${textCell} whitespace-nowrap`}>{cond ? CII_COND_LABEL[cond] : <span className="text-amber-800">넣지 않음</span>}</td>
+                  {isDisp ? (
+                    <>
+                      <td className={`${textCell} text-right tabular-nums`}>{v ? signed(v.hog) : '-'}</td>
+                      <td className={`${textCell} text-right tabular-nums`}>{v ? signed(v.sag) : '-'}</td>
+                      <td className={`${textCell} text-right tabular-nums`}>{v ? signed(v.sun) : '-'}</td>
+                      <td className={`${textCell} text-right tabular-nums`}>{v ? signed(v.cold) : '-'}</td>
+                      <td className={`${textCell} text-right tabular-nums`}>{v ? `${v.nodes}/${v.total}` : '-'}</td>
+                    </>
+                  ) : (
+                    <>
+                      {['x', 'y', 'z'].map(f => <td key={f} className={`${textCell} text-right tabular-nums`}>{v ? v[f] : '-'}</td>)}
+                      <td className={`${textCell} text-right tabular-nums`}>{v ? `${v.blocks}/${v.total}` : '-'}</td>
+                    </>
+                  )}
+                  <td className={`${textCell} ${notes.length ? 'text-amber-900' : ''}`}>{notes.join(' / ') || '-'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-slate-600">
+          Line 을 나누는 규칙: COMP.RM 을 뺀 Line 의 값이 두 가지면 큰 쪽 Sea-going, 작은 쪽 Terminal, 한 가지면 Sea-going. COMP.RM 은 Compressor Room 줄.
+          직접 고친 칸(파랑)은 덮지 않습니다.
+        </p>
+        {planNotes.length > 0 && (
+          <ul className="mt-2 list-disc pl-5 text-xs font-semibold text-amber-900">
+            {planNotes.map(n => <li key={n}>{n}</li>)}
+          </ul>
+        )}
+      </div>
+    </details>
+  );
+}
+
 // ── 4. Acceleration ──────────────────────────────────────────
 const AXES = [
   { key: 'x', pos: 'X from AP', acc: 'X (U1)' },
@@ -656,10 +765,10 @@ export function AccelLoadTable({ input, onChange, onRemove, onAdd }) {
       </datalist>
       <GridTable minWidth={940} caption="Acceleration loads">
         <colgroup>
-          <col style={{ width: 160 }} />
-          <col style={{ width: 210 }} />
+          <col style={{ width: 200 }} />
+          <col style={{ width: 190 }} />
           <col />
-          {AXES.map(a => <col key={a.key} style={{ width: 104 }} />)}
+          {AXES.map(a => <col key={a.key} style={{ width: 92 }} />)}
           <col style={{ width: 48 }} />
         </colgroup>
         <thead>

@@ -1,5 +1,13 @@
 """L2 워치독 — 작업 스케줄러가 5분마다 실행하는 비상주 단발 스크립트.
 
+2026-12-07 계획 81(LogBook 저장소 docs/plans/2026-12-07-logbook-81-server-console.md)에서 바뀐 점:
+- 관리 프로그램 판정은 이름(server_manager.py)만이 아니라 **이 백엔드의** server_manager.py 인지까지 본다
+  (serverguard.control.is_manager_of). 145 에는 LogBook 관리 프로그램도 같은 이름으로 떠 있어, 예전에는
+  WorkBench 관리 프로그램이 죽어도 LogBook 것을 보고 '살아 있음'으로 판정해 되살리지 않았다.
+- 되살릴 때 HiTESS_Server.bat 을 cmd 창으로 띄우지 않고 pythonw 로 server_manager.py --hidden 을 바로 띄운다
+  (창은 서버 콘솔이 보인다. 콘솔이 없으면 작업 관리자에서만 보이므로 콘솔과 같이 배포한다).
+- 등록은 그대로 scripts/install_watchdog_task.ps1(작업 이름 HiTessWatchdog).
+
 L1(server_manager.py) 이 죽었을 때 런처를 다시 띄우는 것이 유일한 임무다.
 상주하지 않으므로 "워치독이 죽으면 누가 감시하나"라는 질문이 없다 — 최종
 감시자는 OS(작업 스케줄러)다. 매 실행은 판정 → 행동 → 종료로 끝난다.
@@ -34,11 +42,15 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import psutil                                          # noqa: E402
-from serverguard import events, health, pidfile        # noqa: E402
+from serverguard import control, events, health, pidfile        # noqa: E402
 
 LOG_DIR = BASE_DIR / "logs"
 STATE_FILENAME = "watchdog_state.json"
-LAUNCHER = BASE_DIR / "HiTESS_Server.bat"
+MANAGER_SCRIPT = BASE_DIR / "server_manager.py"
+# WorkBenchEnv 는 백엔드 폴더 안이나 한 단계 위에 있다(server_manager.py 와 같은 규칙).
+_VENV_SCRIPTS = next((d for d in (BASE_DIR / "WorkBenchEnv" / "Scripts", BASE_DIR.parent / "WorkBenchEnv" / "Scripts")
+                      if d.exists()), BASE_DIR / "WorkBenchEnv" / "Scripts")
+PYTHONW = _VENV_SCRIPTS / "pythonw.exe"
 
 MANAGER_MARKER = "server_manager.py"
 REVIVE_WINDOW_SEC = 1800          # 30분
@@ -57,7 +69,7 @@ MANAGER_DEAD = "dead"
 MANAGER_UNREADABLE = "unreadable"
 
 
-def classify_manager(pid, *, proc_factory=psutil.Process, marker=MANAGER_MARKER):
+def classify_manager(pid, *, proc_factory=psutil.Process, marker=MANAGER_MARKER, script=MANAGER_SCRIPT):
     """PID 가 가리키는 프로세스를 살았음/죽었음/판독 불가로 판정한다.
 
     ★ cmdline 대조가 필수인 이유: Windows 는 PID 를 재활용한다. 생존 여부만
@@ -94,10 +106,25 @@ def classify_manager(pid, *, proc_factory=psutil.Process, marker=MANAGER_MARKER)
     except Exception:
         return MANAGER_UNREADABLE            # AccessDenied·OSError 등 — 모른다.
 
-    return MANAGER_ALIVE if marker.lower() in " ".join(cmdline).lower() else MANAGER_DEAD
+    if marker.lower() not in " ".join(cmdline).lower():
+        return MANAGER_DEAD
+    return _verdict_for(proc, cmdline, script)
 
 
-def find_manager_by_scan(*, proc_iter=psutil.process_iter, marker=MANAGER_MARKER):
+def _verdict_for(proc, cmdline, script):
+    """이름이 맞는 프로세스가 **이 백엔드의** 관리 프로그램인지. bat 은 상대 경로로 띄우므로 cwd 로 푼다.
+    145 에는 LogBook 관리 프로그램도 server_manager.py 라 이름만 보면 그쪽을 이쪽으로 오인한다(계획 81)."""
+    try:
+        cwd = proc.cwd()
+    except Exception:
+        cwd = None
+    verdict = control.is_manager_of(cmdline, cwd, script)
+    if verdict is None:
+        return MANAGER_UNREADABLE
+    return MANAGER_ALIVE if verdict else MANAGER_DEAD
+
+
+def find_manager_by_scan(*, proc_iter=psutil.process_iter, marker=MANAGER_MARKER, script=MANAGER_SCRIPT):
     """실행 중인 프로세스를 훑어 L1 의 PID 를 찾는다. 없으면 None.
 
     PID 파일이 없거나 틀렸다고 해서 L1 이 죽은 것은 아니다 — server_manager 의
@@ -122,7 +149,10 @@ def find_manager_by_scan(*, proc_iter=psutil.process_iter, marker=MANAGER_MARKER
                 cmdline = proc.info.get("cmdline")
                 if not cmdline:                  # None(권한 없음) 이거나 빈 목록
                     continue
-                if needle in " ".join(cmdline).lower():
+                if needle not in " ".join(cmdline).lower():
+                    continue
+                # 다른 백엔드(LogBook)의 관리 프로그램은 건너뛴다. 판정할 수 없으면 살아 있는 쪽으로 기운다
+                if _verdict_for(proc, cmdline, script) != MANAGER_DEAD:
                     return proc.pid
             except Exception:
                 continue                         # 순회 중 사라진 프로세스 등
@@ -204,35 +234,30 @@ def decide_action(
     return "revive"
 
 
-def revive(*, spawn=subprocess.Popen):
-    """런처를 현재 프로세스·job object 에서 분리해 실행한다.
+def revive(*, spawn=subprocess.Popen, log=None):
+    """관리 프로그램을 숨김 모드로 현재 프로세스·job object 에서 분리해 실행한다.
 
+    pythonw 로 server_manager.py --hidden 을 바로 띄운다(창은 서버 콘솔이 보인다, 계획 81).
     DETACHED_PROCESS: 워치독은 곧 종료되므로 자식이 딸려 죽으면 안 된다.
-    `start` 가 bat 에 새 콘솔을 붙여 GUI 가 뜨게 한다(워치독 자신은 pythonw.exe
-    로 실행되어 콘솔이 없다). `start` 뒤의 "" 는 창 제목 자리다 — 빼면 경로에
-    공백이 있을 때 start 가 런처 경로를 창 제목으로 먹고 아무것도 실행하지 않는다.
 
     CREATE_BREAKAWAY_FROM_JOB: 작업 스케줄러는 태스크를 job object 로 묶는다.
-    되살린 L1 이 그 job 에 남으면 ①태스크가 계속 Running 으로 보여 이후 5분
+    되살린 관리 프로그램이 그 job 에 남으면 ①태스크가 계속 Running 으로 보여 이후 5분
     트리거가 전부 스킵되거나 ②ExecutionTimeLimit(5분) 만료 시 스케줄러가 방금
-    되살린 L1 과 uvicorn 을 도로 죽인다.
+    되살린 관리 프로그램과 서버를 도로 죽인다.
 
-    job 이 breakaway 를 불허하면 Popen 이 OSError 를 낸다. 그때는 플래그를 낮춰
-    (콘솔 분리만) 다시 시도한다 — 폴백이 없으면 재기동이 통째로 실패한다.
-    두 번째도 실패하면 전파한다. 여기서 삼키면 호출자가 '재기동했다'고 기록해
-    놓고 결과를 남기지 않아, 로그가 거짓말을 하게 된다.
+    job 이 breakaway 를 불허하면 Popen 이 OSError 를 낸다. 그때는 플래그를 낮춰 다시 시도하되,
+    그 관리 프로그램은 job 에 남아 ②를 겪을 수 있으므로 기록을 남긴다(사람이 알아야 한다).
+    두 번째도 실패하면 전파한다.
     """
-    argv = [os.environ.get("COMSPEC", "cmd"), "/c", "start", "", str(LAUNCHER)]
+    log = (lambda event, detail: events.append_event(LOG_DIR, "L2", event, detail)) if log is None else log
+    argv = [str(PYTHONW), str(MANAGER_SCRIPT), "--hidden"]
     kwargs = {"cwd": str(BASE_DIR), "close_fds": True}
+    base = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
-        return spawn(
-            argv,
-            creationflags=subprocess.DETACHED_PROCESS
-            | subprocess.CREATE_BREAKAWAY_FROM_JOB,
-            **kwargs,
-        )
-    except OSError:
-        return spawn(argv, creationflags=subprocess.DETACHED_PROCESS, **kwargs)
+        return spawn(argv, creationflags=base | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kwargs)
+    except OSError as exc:
+        log("watchdog_revive_no_breakaway", {"error": f"{type(exc).__name__}: {exc}"[:300]})
+        return spawn(argv, creationflags=base, **kwargs)
 
 
 def wait_for_recovery(
@@ -315,14 +340,13 @@ def main():
                              "max_revives": MAX_REVIVES_IN_WINDOW})
         return 1
 
-    if not LAUNCHER.exists():
-        # 런처가 없어도 cmd 는 정상 실행되고 오류는 아무도 안 보는 콘솔에만 찍힌다.
+    missing = [str(p) for p in (PYTHONW, MANAGER_SCRIPT) if not p.exists()]
+    if missing:
         # 선검사가 없으면 재기동 예산 3회를 조용히 소진하고 giveup 한다.
-        events.append_event(LOG_DIR, "L2", "watchdog_launcher_missing",
-                            {"launcher": str(LAUNCHER)})
+        events.append_event(LOG_DIR, "L2", "watchdog_launcher_missing", {"missing": missing})
         return 1
 
-    events.append_event(LOG_DIR, "L2", "watchdog_revive", {"launcher": str(LAUNCHER)})
+    events.append_event(LOG_DIR, "L2", "watchdog_revive", {"script": str(MANAGER_SCRIPT)})
     record_revive(LOG_DIR, now=now)
     try:
         revive()

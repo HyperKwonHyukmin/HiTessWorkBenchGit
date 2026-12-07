@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import os
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Dict, List, Optional
 
 # 지지 종류 코드(RESTRANT TYPE) — 설명서 표. 그림에는 방향과 앵커 여부만 쓴다.
@@ -342,7 +342,108 @@ def cii_inputs(parsed: dict) -> dict:
             out["wallThickness"] = top_s
             if sch[top_s] / total < 0.95:
                 notes.append(f"두께는 가장 긴 {top_s}({round(sch[top_s] / total * 100)}%), 나머지는 다른 두께")
+    hull = _hull_deflection(parsed, notes)
+    if hull:
+        out["hull"] = hull
+    accel = _uniform_accel(parsed, notes)
+    if accel:
+        out["accel"] = accel
     return out
+
+
+FREE_DISP = 9999.0  # DISPLMNT 의 9.999990E+03 = 값 미지정(자유), 0 = 0 으로 고정
+_AXIS = "XYZ"
+
+
+def _hull_deflection(parsed: dict, notes: List[str]) -> Optional[dict]:
+    """선체 휨(mm/m) = 지지(RESTRANT) CNODE 의 강제 변위 DX[mm] / 지지 Node 의 글로벌 X[m].
+
+    Vector 1 = Hogging, 2 = Sagging, 3 = Sun, 4 = Cold. 3441 TD 의 CII 10개가 보고서 Table 2.4 와 같은 값을 냈다(2026-12-04).
+    Node 하나가 아니라 모든 지지의 최빈값(소수 둘째 자리)을 쓴다 — 끊긴 조각은 좌표를 원점에서 시작해 X 가 틀린 Node 가 있고
+    (3441 COMP 226쌍 중 28쌍만 맞는 X), 같은 Line 에도 다른 비율의 Node 가 섞여 있다(TD01 126쌍 중 1쌍).
+    반환 { hog, sag, sun?, cold?, nodes(최빈값이 나온 쌍 수), total } 또는 None(강제 변위 없음, 옛 형식).
+    """
+    ex = parsed.get("extras") or {}
+    if not ex.get("ok"):
+        return None
+    disp = {int(v[0]): v[1:] for v in ex.get("disp") or [] if len(v) >= 25}
+    nodes = parsed.get("nodes") or {}
+    votes: Counter = Counter()
+    seen = set()
+    for r in parsed.get("restraints") or []:
+        if len(r) < 6:
+            continue
+        node, cnode = int(r[0]), int(r[5])
+        if cnode <= 0 or cnode not in disp or (node, cnode) in seen:
+            continue
+        seen.add((node, cnode))
+        x = (nodes.get(node) or [0.0])[0]
+        if abs(x) < 1000.0:  # 1 m 안쪽은 비율이 크게 흔들린다(원점 근처, 끊긴 조각)
+            continue
+        dx = [disp[cnode][i * 6] for i in range(4)]
+        if abs(dx[0]) >= FREE_DISP or abs(dx[1]) >= FREE_DISP:
+            continue
+        votes[tuple(None if abs(d) >= FREE_DISP else round(d / (x / 1000.0), 2) + 0.0 for d in dx)] += 1
+    if not votes:
+        return None
+    # 같은 수로 갈리면(3441 TD06-3: 0.81 과 0.83 이 2쌍씩) 모든 쌍의 Hogging 중앙값에 가까운 쪽
+    top_n = max(votes.values())
+    hogs = sorted(k[0] for k, n in votes.items() for _ in range(n))
+    mid = hogs[len(hogs) // 2]
+    (hog, sag, sun, cold), count = min(((k, n) for k, n in votes.items() if n == top_n), key=lambda kn: abs(kn[0][0] - mid))
+    if not hog and not sag:
+        return None
+    total = sum(votes.values())
+    out = {"hog": hog, "sag": sag, "nodes": count, "total": total}
+    if (sun or cold) and sun is not None and cold is not None:
+        out["sun"], out["cold"] = sun, cold
+    if count / total < 0.5:
+        notes.append(f"선체 휨은 지지 {total}쌍 중 {count}쌍의 값(가장 많은 값), 다른 값이 많아 확인 필요")
+    return out
+
+
+def _uniform_accel(parsed: dict, notes: List[str]) -> Optional[dict]:
+    """가속도(g) = UNIFORM 의 U1 X, U2 Y, U3 Z. 숫자 36개를 4개씩(X, Y, Z, 단위 플래그 1 = g) 끊으면 U1~U9 이다.
+
+    U1~U3 이 제 축이 아닌 방향에 값을 가지면(3441 TD04: U3 = Y 0.579) 해석 모델을 확인해야 하므로 채우지 않고 notes 에 적는다.
+    묶음(요소마다 다를 수 있음)이 여럿이면 가장 많은 값. 반환 { x, y, z, blocks, total } 또는 None.
+    """
+    ex = parsed.get("extras") or {}
+    blocks = ex.get("unif") or [] if ex.get("ok") else []
+    if not blocks:
+        return None
+    if not parsed.get("zup", 1):
+        notes.append("수직축이 Y 인 모델이라 가속도(Z = 수직)는 채우지 않음")
+        return None
+    votes: Counter = Counter()
+    problems: List[str] = []
+    for b in blocks:
+        vecs = [b[4 * k:4 * k + 4] for k in range(min(9, len(b) // 4))]
+        if len(vecs) < 3 or not any(any(v[:3]) for v in vecs[:3]):
+            continue
+        if any(any(v[:3]) and v[3] != 1 for v in vecs[:3]):
+            problems.append("U1~U3 이 g 단위가 아님(힘/길이)")
+            continue
+        wrong = [f"U{k + 1} 이 {_AXIS[k]} 가 아니라 {_AXIS[j]} 방향({_fmt4(vecs[k][j])} g)"
+                 for k in range(3) for j in range(3) if j != k and abs(vecs[k][j]) > 1e-9]
+        if wrong:
+            problems.append(", ".join(wrong))
+            continue
+        votes[tuple(round(vecs[k][k], 4) + 0.0 for k in range(3))] += 1
+    for p in dict.fromkeys(problems):
+        notes.append(f"가속도 확인 필요: {p}, 채우지 않음")
+    if not votes:
+        return None
+    (x, y, z), count = votes.most_common(1)[0]
+    total = sum(votes.values())
+    if len(votes) > 1:
+        others = ", ".join(f"{_fmt4(a)}/{_fmt4(b)}/{_fmt4(c)}" for (a, b, c), _ in votes.most_common()[1:])
+        notes.append(f"가속도 묶음 {total}개 중 {count}개의 값을 씀(다른 값: {others})")
+    return {"x": x, "y": y, "z": z, "blocks": count, "total": total}
+
+
+def _fmt4(x: float) -> str:
+    return f"{x:.4f}".rstrip("0").rstrip(".") or "0"
 
 
 def cii_meta(parsed: dict, file_name: str) -> dict:

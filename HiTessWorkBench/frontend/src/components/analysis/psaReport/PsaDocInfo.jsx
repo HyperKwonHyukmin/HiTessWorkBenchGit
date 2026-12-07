@@ -92,8 +92,8 @@ export default function PsaDocInfo({ input, summary, onInfoChange, onRevisionCha
         ) : <p className="font-semibold">보고서 정보를 모두 채웠습니다.</p>}
       </div>
 
-      {DOC_INFO_GROUPS.map(group => (
-        <div key={group.title}>
+      {DOC_INFO_GROUPS.map((group, gi) => (
+        <div key={group.title} className={gi ? 'mt-6' : ''}>
           <Title>{group.title}</Title>
           <Frame>
             <colgroup>

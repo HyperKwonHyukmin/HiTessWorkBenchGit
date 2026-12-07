@@ -16,7 +16,7 @@ import StepRail from '../../components/analysis/runFrame/StepRail';
 import AppUsageStatsButton from '../../components/analysis/AppUsageStatsButton';
 import {
   ScopeTable, ProcessTable, DisplacementTable, AccelPositionTable, AccelLoadTable, ManifoldTable, ExcelPickButton, ExcelDropZone,
-  SourceContext, SourceLegend,
+  SourceContext, DefaultReasonContext, SourceLegend, CiiDerivedPanel,
 } from '../../components/analysis/psaReport/PsaInputTables';
 import {
   createBlankInput, addLine, addCompRmLine, moveLine, removeLine, manifoldRowsUsingLine,
@@ -25,7 +25,7 @@ import {
   planExcelFiles, applyExcelPlan, uniqueServerFolder, isExcelFile,
   checklistSummary, applyChecklistSelections, chooseChecklistFile, checklistBusy, folderReady,
   docInfoSummary, defaultDocInfo, CII_TARGET, splitCiiFiles,
-  ciiForLine, applyCiiInputs, ciiMatchForWorkspace, markSources, sourceOf, sourceCounts, srcKey, ciiMatchSummary, defaultCellCount, DEFAULT_CHECK_STEPS,
+  ciiForLine, applyCiiInputs, planCiiGlobals, applyCiiGlobals, ciiMatchForWorkspace, markSources, sourceOf, sourceCounts, srcKey, ciiMatchSummary, defaultCellReasons, DEFAULT_CHECK_STEPS,
 } from '../../utils/psaReport';
 import {
   createPsaWorkspace, describePsaWorkspace, uploadPsaFolder, removePsaFolder, psaUploadErrorMessage, savePsaInput,
@@ -272,12 +272,23 @@ export default function PsaReportAutomation() {
       next = r.input;
       if (r.changed.length) report.push(`${l.lineNo}: ${r.changed.join(', ')}`);
     });
+    // 선체 휨과 가속도는 조건별 표(Displacement, Acceleration)에 — Line 을 Sea-going, Terminal 로 나눠 넣는다
+    const g = applyCiiGlobals(next, planCiiGlobals(next, match));
+    next = g.input;
+    if (g.changed.disp) report.push(`Displacement ${g.changed.disp}칸`);
+    if (g.changed.accel) report.push(`Acceleration ${g.changed.accel}칸`);
+    if (g.changed.stale) report.push(`지금 CII 와 맞지 않는 ${g.changed.stale}칸은 노랑(확인 필요)으로 돌림`);
     if (next !== inputRef.current) {
       inputRef.current = next;
       setInput(next);
     }
     if (report.length) showToast(`CII 에서 입력값을 채웠습니다(초록 칸). ${report.join(' / ')}`, 'success', 9000);
   }, [ciiApplyKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ciiGlobals = useMemo(() => planCiiGlobals(input, ciiMatch), [input, ciiMatch]);
+  // 노란 칸(기본값 그대로)의 이유 — 범례 아래 상자와 칸 툴팁에 쓴다
+  const stepIdNow = STEPS[stepIdx]?.id;
+  const defaultReasons = useMemo(() => (DEFAULT_CHECK_STEPS.includes(stepIdNow) ? defaultCellReasons(input, stepIdNow, ciiGlobals) : []), [input, stepIdNow, ciiGlobals]);
+  const reasonOf = useMemo(() => { const m = new Map(defaultReasons.map(r => [r.key, r.reason])); return (k) => m.get(k) || ''; }, [defaultReasons]);
   const figureCheck = useMemo(() => (figures ? { missing: figures.slots.filter(s => !s.file).map(s => s.label) } : null), [figures]);
   const docCheck = useMemo(() => docInfoSummary(input), [input]);
   // 올리기나 파일 찾기가 끝나기 전의 '폴더 없음, 빠진 파일'은 판정이 아니다
@@ -904,8 +915,9 @@ export default function PsaReportAutomation() {
             </header>
 
             <SourceContext.Provider value={userSource}>
+            <DefaultReasonContext.Provider value={reasonOf}>
             {['scope', 'docinfo', 'process', 'displacement', 'accel', 'manifold'].includes(step.id) && (
-              <SourceLegend counts={sourceCounts(input)} defaults={DEFAULT_CHECK_STEPS.includes(step.id) ? defaultCellCount(input, step.id) : null} />
+              <SourceLegend counts={sourceCounts(input, step.id)} defaults={DEFAULT_CHECK_STEPS.includes(step.id) ? defaultReasons.length : null} reasons={defaultReasons} />
             )}
             {step.id === 'scope' && (
               <ExcelDropZone onFiles={pickExcelFiles} disabled={topBusy}>
@@ -1006,6 +1018,10 @@ export default function PsaReportAutomation() {
               />
             )}
 
+            {(step.id === 'displacement' || step.id === 'accel') && ciiGlobals.rows.length > 0 && (
+              <CiiDerivedPanel plan={ciiGlobals} kind={step.id} />
+            )}
+
             {step.id === 'displacement' && (
               <DisplacementTable
                 input={input}
@@ -1045,6 +1061,7 @@ export default function PsaReportAutomation() {
               />
             )}
 
+            </DefaultReasonContext.Provider>
             </SourceContext.Provider>
 
             <footer className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">

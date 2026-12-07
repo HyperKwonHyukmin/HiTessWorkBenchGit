@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { addAcknowledgedFailures, groupConsecutiveRuns, resultHighlight, unresolvedFailures } from './dashboardResults.js';
+import { SESSION_GAP_MS, addAcknowledgedFailures, groupConsecutiveRuns, resultHighlight, unresolvedFailures } from './dashboardResults.js';
 
 const run = (id, program, input, status = 'Success', created = `2026-09-30T0${id}:00:00`) => ({
   id, program_name: program, input, status, created_at: created,
@@ -25,6 +25,29 @@ test('사이에 다른 작업이 끼면 묶지 않는다', () => {
 test('입력이 다르거나 없으면 묶지 않는다', () => {
   assert.equal(groupConsecutiveRuns([run(1, 'MB', 'a.csv'), run(2, 'MB', 'b.csv')], keyOf).length, 2);
   assert.equal(groupConsecutiveRuns([run(1, 'MB', null), run(2, 'MB', null)], keyOf).length, 2);
+});
+
+test('간격을 주면 같은 앱의 이어진 실행은 입력이 달라도 묶는다(DrawingToAnalysis 만들기와 풀기)', () => {
+  const at = (id, program, input, hm, status = 'Success') => run(id, program, input, status, `2026-12-04T${hm}:00`);
+  const records = [
+    at(1, 'D2A', 'lug_model.bdf', '13:11'), at(2, 'D2A', 'lug_design.json', '13:10'),
+    at(3, 'D2A', 'lug_model.bdf', '13:04'), at(4, 'D2A', 'lug_design.json', '13:03'),
+    at(5, 'D2A', 'lug_model.bdf', '11:31'), at(6, 'D2A', 'lug_design.json', '11:30'),
+    at(7, 'Chain', null, '10:50'), at(8, 'Chain', null, '10:41'),
+  ];
+  const groups = groupConsecutiveRuns(records, keyOf, { sessionGapMs: SESSION_GAP_MS });
+  assert.deepEqual(groups.map(g => g.runs.map(r => r.id)), [[1, 2, 3, 4], [5, 6], [7, 8]]);
+  assert.deepEqual(groups.map(g => g.mixed), [true, true, true]);
+  // 간격이 없으면 예전 규칙 그대로(3D 보기용)
+  assert.equal(groupConsecutiveRuns(records, keyOf).length, 8);
+});
+
+test('간격 묶기에서도 같은 입력만 이어지면 mixed 가 아니고, 실패는 따로 둔다', () => {
+  const at = (id, input, hm, status = 'Success') => run(id, 'MB', input, status, `2026-12-04T${hm}:00`);
+  const same = groupConsecutiveRuns([at(1, 'a.csv', '10:10'), at(2, 'a.csv', '10:00')], keyOf, { sessionGapMs: SESSION_GAP_MS });
+  assert.deepEqual(same.map(g => [g.runs.length, g.mixed, g.inputKey]), [[2, false, 'a.csv']]);
+  const withFail = groupConsecutiveRuns([at(1, 'a.csv', '10:20'), at(2, 'b.csv', '10:10', 'Failed'), at(3, 'c.csv', '10:00')], keyOf, { sessionGapMs: SESSION_GAP_MS });
+  assert.deepEqual(withFail.map(g => g.runs.length), [1, 1, 1]);
 });
 
 test('실패는 묶지 않는다', () => {

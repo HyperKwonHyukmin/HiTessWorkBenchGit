@@ -82,6 +82,10 @@ from ..services.drawing_to_analysis_service import (
     task_execute_drawing_rebuild,
     task_execute_drawing_solve,
     apply_lugshell_edits,
+    DEFAULT_SAFETY_FACTOR,
+    SAFETY_FACTOR_LIMITS,
+    lug_criteria,
+    set_lug_criteria,
 )
 from ..services.modelbuilder_solve_service import task_execute_modelbuilder_solve
 from ._intake import (
@@ -1513,6 +1517,8 @@ class LugParamsRunRequest(BaseModel):
     mesh_size: float = Field(10.0, ge=2.0, le=50.0)
     # 하중 및 경계 단계에서 정한 케이스 목록 전체 [{id, alpha_deg, beta_deg}] — 없으면 형식 기본 케이스
     cases: Optional[list[dict]] = None
+    # 판정 안전율(허용응력 = fy / 안전율, 2026-12-04) — 수계산 criteria 로 엔진에 넘긴다
+    safety_factor: float = Field(DEFAULT_SAFETY_FACTOR, ge=SAFETY_FACTOR_LIMITS[0], le=SAFETY_FACTOR_LIMITS[1])
     source: str = "Workbench-BookParams"
 
 
@@ -1591,6 +1597,7 @@ async def run_drawing_book_params(pdf_page: int, payload: LugParamsRunRequest,
         except ValueError as e:
             raise HTTPException(status_code=422, detail=f"하중 케이스를 쓸 수 없습니다: {e}")
     design.setdefault("analysis", {})["mesh_size"] = float(payload.mesh_size)
+    design["criteria"] = lug_criteria(payload.safety_factor)
 
     exe_path = os.path.abspath(os.path.join(
         _BACKEND_DIR, "InHouseProgram", "DrawingToAnalysis", "DrawingToAnalysis.exe"
@@ -1715,6 +1722,8 @@ class LugshellRedoRequest(BaseModel):
     employee_id: str
     work_dir: str          # 직전 결과 폴더 (lug_design.json 이 있는 곳)
     edits: dict            # {swl_t?, daf?, pin_d?, cases?: [{id, alpha_deg?, beta_deg?}]}
+    # 판정 안전율. 비우면 직전 설계의 안전율, 그것도 없으면(엔진 임시 기준) 기본값
+    safety_factor: Optional[float] = Field(None, ge=SAFETY_FACTOR_LIMITS[0], le=SAFETY_FACTOR_LIMITS[1])
     source: str = "Workbench-LugshellRedo"
 
 
@@ -1745,6 +1754,9 @@ async def redo_lugshell_with_edits(
         edited, changed = apply_lugshell_edits(design, payload.edits or {})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    crit_change = set_lug_criteria(edited, payload.safety_factor)
+    if crit_change:
+        changed.append(crit_change)
     # 고친 기록은 이어서 쌓는다 (다시 만든 결과에서 또 고치면 앞의 기록 + 이번 기록)
     history: list = []
     try:

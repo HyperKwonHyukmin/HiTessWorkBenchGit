@@ -6,7 +6,8 @@
  *   missing       도면에 없음 → 임시값 사용 (DAF·하중 각도·핀 지름·경계 D6)
  *   single_source 출처가 하나 (재질·안전하중 등)
  *   user_fixed    사용자가 이 화면에서 고친 값
- * 자동 통과(auto_ok) 항목은 review[] 에 없다. 수계산 판정 기준은 아직 임시(D4)라 UC 는 참고값이다.
+ * 자동 통과(auto_ok) 항목은 review[] 에 없다. 수계산 허용응력은 판정 안전율(2026-12-04, summary.criteria)로 정한다.
+ * criteria 가 없으면(도면 자동 읽기 첫 결과 등) 엔진 임시 기준이라 UC 는 참고값으로 보인다.
  *
  * 화면 규칙(2026-11-11 사용자 지적 '고치는 곳을 찾기 어렵다·AI 느낌'):
  *   - 확인 항목과 입력칸을 한 줄에 둔다 — 'DAF 임시값'을 읽은 그 자리에서 고친다.
@@ -282,7 +283,7 @@ export default function LugshellReviewPanel({ summary, resultInfo, onDownload, o
       )}
 
       {hc && (
-        <Section title="수계산" aside="판정 기준 미정(D4) · 참고값">
+        <Section title="수계산" aside={s.criteria ? `fy ${s.criteria.fy} ÷ 안전율 ${s.criteria.safety_factor}` : '엔진 임시 기준, 참고값'}>
           <div className="flex items-baseline justify-between">
             <span className="text-[12px] text-slate-600">최대 UC · {hc.check} · {hc.case}</span>
             <span className={`font-mono text-[15px] font-bold ${hc.uc > 1 ? 'text-rose-700' : 'text-slate-900'}`}>

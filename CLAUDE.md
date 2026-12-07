@@ -105,7 +105,9 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | Truss 결과 Excel 저장 이름(`<JSON 이름>_Results.xlsx`) | `AssessmentProjectModal` 개별 버튼 | `utils/assessmentBundle.js`(한 폴더에 모두 저장) | 없음 |
 | Chain Locker 입력 상한(d 1000 mm 등)과 b ≤ a 검사 | 백엔드 `routers/chain_locker.py` | 프론트 `utils/chainLocker.js` `FIELD_GROUPS` max, `inputErrors` | 양쪽 시험 |
 | 카드 그림 이름(선화 키) | 프론트 `utils/cardArt.js` `CARD_ART_NAMES` | 백엔드 `services/external_app_registry.py` `VALID_ART_NAMES`(빠지면 App 설정 저장 거절), 이름표 `components/admin/CardMetaFields.jsx` `ART_LABELS` | `test_valid_art_names_match_frontend_card_art_names` |
+| 러그 판정 안전율(기본 1.67, 범위 1~5, 전단 ÷√3, 지압 ×1.5) | 백엔드 `drawing_to_analysis_service.lug_criteria` | 프론트 `utils/lugCriteria.js`(화면 안내) | 양쪽 시험 |
 | 권상 부모 App 이름 | 백엔드 `services/lifting_programs.py` `LIFTING_PARENT_PROGRAMS` | `usage_rollup.ROLLUP_PARENTS` | `test_truss_module_lifting.py` |
+| 서버 관리 프로그램 단일 실행과 제어(`serverguard/control.py`, `singleton.py`) | LogBook `backend/serverguard/` 와 짝(바이트까지 같음) | WorkBench `HiTessWorkBenchBackEnd/serverguard/` | 없음 |
 
 ## 이 파일에 쓰는 것 (2026-11-19 정리)
 

@@ -8,14 +8,15 @@ import tailwindcss from '@tailwindcss/vite'
 // 관리자 콘솔은 서버 주소를 늘 페이지 출처에서 얻는다(src/admin/adminBootstrap.js). 그래서 config.js 의 기본 주소는
 // 쓰지 않는데, 로컬 config.js 가 개발 PC(70) 줄이면 그 주소가 공개 번들에 실린다 → 콘솔 빌드에서만 그 글자를 지운다.
 // scripts/build-admin-web.ps1 이 번들에 70 주소가 없는지 다시 확인한다.
-const DEV_PC_HOST = '10.133.125.80';
+// 개발 PC 는 IP 가 자주 바뀌어 주소를 여기에 적지 않는다 — config.js 에서 '// 내 컴퓨터' 표시가 붙은 줄의 주소를 지운다
+// (2026-12-07. release.ps1, build-admin-web.ps1, AmLauncher/build.ps1 도 같은 표시로 주소를 읽는다).
+const DEV_LINE = /^([ \t]*(?:\/\/[ \t]*)?const DEFAULT_API_BASE_URL\s*=\s*)(["'])[^"'\r\n]*\2([^\r\n]*\/\/\s*내 컴퓨터)/m;
 const stripDevPcAddress = {
   name: 'admin-strip-dev-pc-address',
+  enforce: 'pre', // '// 내 컴퓨터' 주석이 지워지기 전(코드 변환 전)에 봐야 한다
   transform(code, id) {
-    if (!/[\\/]src[\\/]config\.js$/.test(id) || !code.includes(DEV_PC_HOST)) return null;
-    // 정규식도 DEV_PC_HOST 에서 만든다(2026-12-02 IP 변경 때 상수만 바꾸고 여기 옛 IP 가 남았던 일)
-    const devUrl = new RegExp(`(["'])https?://${DEV_PC_HOST.replace(/\./g, '\\.')}(:\\d+)?\\1`, 'g');
-    return { code: code.replace(devUrl, "''"), map: null };
+    if (!/[\\/]src[\\/]config\.js$/.test(id) || !DEV_LINE.test(code)) return null;
+    return { code: code.replace(DEV_LINE, "$1''$3"), map: null };
   },
 };
 

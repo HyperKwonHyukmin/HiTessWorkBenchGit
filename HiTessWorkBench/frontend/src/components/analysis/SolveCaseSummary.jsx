@@ -5,7 +5,8 @@
  *   - 케이스마다 최대 von Mises 와 그 요소, 최대 변위와 그 절점을 한 줄로. 가장 큰 응력 줄에 '지배' 글자.
  *   - 줄을 누르면 3D 색과 아래 값 표가 그 케이스로 바뀐다(예전 SUBCASE #1 고르기를 대신함).
  *   - 3D 색 [응력 | 변위] 전환. 응력이 기본.
- * 판정 기준(허용 응력)은 아직 정하지 않아(D4) 판정 칸은 두지 않는다 — 수계산 UC 는 왼쪽 패널.
+ * 판정(2026-12-04): criteria(판정 안전율, 서버 lugshell_summary)가 있으면 허용응력과 케이스별 UC 칸을 둔다.
+ *   최대 von Mises 는 핀 구멍 가장자리 같은 국부 응력을 그대로 포함한다(빼는 관례를 정하지 않음 — 보수적).
  */
 import { Download } from 'lucide-react';
 import { governingCase } from '../../utils/solveResultSummary';
@@ -22,7 +23,9 @@ export default function SolveCaseSummary({
   stale = false,      // 결과가 지금 입력값과 다름
   downloads = [],     // [[label, onClick]]
   onFocusElement,     // (elementId) => void — 최대 응력 요소를 3D 에서 보기
+  criteria = null,    // { safety_factor, fy, allow_vm } — 없으면 판정 칸 없음
 }) {
+  const allow = Number(criteria?.allow_vm) > 0 ? Number(criteria.allow_vm) : null;
   const gov = governingCase(rows);
   const govRow = gov >= 0 ? rows[gov] : null;
 
@@ -36,6 +39,11 @@ export default function SolveCaseSummary({
               최대 응력 <span className="font-semibold text-slate-900 tabular-nums">{fmt(govRow.maxVm, 1)} MPa</span>
               {' '}({labels[gov]}, E{govRow.maxVmElem})
               {stale && ', 바꾸기 전 값의 결과'}
+            </p>
+          )}
+          {allow && (
+            <p className="text-[11px] text-slate-500">
+              허용응력 {fmt(allow, 0)} MPa (fy {criteria.fy} ÷ 안전율 {criteria.safety_factor}). 최대 응력은 핀 구멍 가장자리 같은 국부 응력을 포함한 값입니다.
             </p>
           )}
         </div>
@@ -66,6 +74,7 @@ export default function SolveCaseSummary({
             <tr className="text-slate-500">
               <th scope="col" className="py-1 pr-3 text-left font-semibold">하중 케이스</th>
               <th scope="col" className="py-1 px-3 text-right font-semibold">최대 응력 (MPa)</th>
+              {allow && <th scope="col" className="py-1 px-3 text-right font-semibold">UC</th>}
               <th scope="col" className="py-1 px-3 text-left font-semibold">요소</th>
               <th scope="col" className="py-1 px-3 text-right font-semibold">최대 변위 (mm)</th>
               <th scope="col" className="py-1 pl-3 text-left font-semibold">절점</th>
@@ -85,6 +94,11 @@ export default function SolveCaseSummary({
                     {i === gov && rows.length > 1 && <span className="ml-2 text-[11px] font-semibold text-amber-800">지배</span>}
                   </td>
                   <td className={`py-1.5 px-3 text-right tabular-nums ${i === gov ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{fmt(r.maxVm, 1)}</td>
+                  {allow && (
+                    <td className={`py-1.5 px-3 text-right tabular-nums font-semibold ${r.maxVm / allow > 1 ? 'text-rose-700' : 'text-slate-700'}`}>
+                      {r.maxVm == null ? '—' : fmt(r.maxVm / allow, 2)}
+                    </td>
+                  )}
                   <td className="py-1.5 px-3 tabular-nums">
                     {r.maxVmElem != null ? (
                       <button

@@ -1,4 +1,12 @@
-"""HiTESS WorkBench 서버 관리 GUI."""
+"""HiTESS WorkBench 서버 관리 GUI.
+
+2026-12-07 계획 81(LogBook 저장소 docs/plans/2026-12-07-logbook-81-server-console.md): Hi-TESS 서버 콘솔과 연결.
+- --hidden: 창을 숨긴 채 돈다(서버 콘솔이 띄울 때). 창의 X 는 창만 숨긴다.
+- 3초마다 logs/control/status.json 을 쓰고, 2초마다 logs/control/req-*.json 요청을 받는다(serverguard/control.py).
+- serverguard/control.py, singleton.py 는 LogBook 저장소의 같은 파일과 내용이 같아야 한다(한쪽만 고치지 말 것).
+- 숨김 모드에서 메시지 상자를 띄우지 말 것(보이지 않는 창이 기다리며 멈춘다).
+"""
+import argparse
 import json
 import subprocess
 import threading
@@ -14,11 +22,24 @@ from pathlib import Path
 
 import psutil
 
-from serverguard import diagnostics, events, health, pidfile, proctree
+from serverguard import control, diagnostics, events, health, pidfile, proctree
 from serverguard.backoff import RestartPolicy
+from serverguard.singleton import NamedMutex
 
 BASE_DIR = Path(__file__).resolve().parent
 LOG_DIR = BASE_DIR / "logs"
+SCRIPT_PATH = Path(__file__).resolve()
+REPO_ROOT = BASE_DIR.parent
+
+# ── 서버 콘솔 연결(계획 81) ──
+SERVER_NAME = "workbench"
+MUTEX_NAME = "HiTESS-workbench-server-manager"     # 같은 PC 에서 둘째 관리 프로그램을 바로 막는다
+API_PORT = 9091
+STATUS_INTERVAL_MS = 3000
+REQUEST_INTERVAL_MS = 2000
+UI_WAIT_TIMEOUT_SEC = 120                          # Update 스레드가 화면 스레드의 서버 중지를 기다리는 한도
+# 이 경로가 바뀐 Update 는 관리 프로그램을 다시 띄워야 반영된다(콘솔에 알림)
+MANAGER_CODE_PATHS = ("HiTessWorkBenchBackEnd/server_manager.py", "HiTessWorkBenchBackEnd/serverguard")
 
 # ── 헬스 체크(좀비 감지) 파라미터 ──
 # poll() 은 '프로세스가 살아있는가' 만 본다. 프로세스는 살아있는데 HTTP 응답만
@@ -78,10 +99,26 @@ LOG_FG    = "#c8d0e0"
 
 
 class ServerManagerApp:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, hidden: bool = False):
         self.root = root
+        self.hidden = hidden
+        self.started_at = time.time()
+        self.instance = control.instance_id(os.getpid(), self.started_at)
+        self.mutex = NamedMutex(MUTEX_NAME)
         self.server_proc: subprocess.Popen | None = None
         self.is_updating = False
+        # 서버 콘솔이 status.json 으로 읽는 값(계획 81)
+        self.api_next_restart_at = None
+        self.api_crashes = 0
+        self.health_latency_ms = None
+        self.git_hash = ""
+        self.update_step = ""
+        self.last_update = None
+        self.code_changed = False
+        self.recent_requests = []
+        self.starting = False
+        # 숨김 모드에서도 진행을 볼 수 있게 관리 프로그램 로그를 파일로 남긴다(logs/manager/).
+        self.manager_log = events.DailyLogWriter(LOG_DIR, subdir="manager")
         # 자동 재시작 상태.
         #  intentional_stop: 사용자가 Stop/앱 종료로 '의도적으로' 내렸는지 표시(그 경우 재시작 안 함).
         #  restart_policy  : 재시작 예산과 백오프 판단(serverguard.backoff).
@@ -107,15 +144,35 @@ class ServerManagerApp:
 
         self._setup_window()
         self._build_ui()
+        if self.hidden:
+            self.root.withdraw()
         self._write_pidfile()
-        events.append_event(LOG_DIR, "L1", "manager_start", {"pid": os.getpid()})
+        events.append_event(LOG_DIR, "L1", "manager_start", {"pid": os.getpid(), "hidden": self.hidden})
         events.prune_events(LOG_DIR)
         events.prune_uvicorn_logs(LOG_DIR)
+        events.prune_uvicorn_logs(LOG_DIR, subdir="manager")
+        for req in control.abandon_taken(LOG_DIR):
+            # 이전 실행이 처리 도중 죽은 요청 — 다시 실행하지 않는다
+            self._remember_request(req, False, "중단됨(이전 관리 프로그램이 처리 도중 끝남)")
+        self.git_hash = self._get_git_hash()
 
-        self._start_server()
+        # 서버는 mainloop 가 돈 뒤에 띄운다. 먼저 띄우면 출력을 읽는 스레드가 root.after 를 부르다
+        # 'main thread is not in main loop' 로 죽을 수 있다(LogBook 쪽 계획 81 시험에서 발견).
+        # 죽은 스레드는 uvicorn 출력을 더 읽지 않아 파이프가 차면 서버가 멈춘다.
+        self.starting = True
+        self.root.after(0, self._status_tick)
+        self.root.after(50, self._start_initial)
         self.root.after(HEALTH_INTERVAL_MS, self._health_tick)
         self.root.after(DB_CHECK_INTERVAL_MS, self._db_tick)
-        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.root.after(REQUEST_INTERVAL_MS, self._request_tick)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_window_close)
+
+    def _start_initial(self):
+        try:
+            if not self._start_server():
+                self._schedule_auto_restart()
+        finally:
+            self.starting = False
 
     # ── 중복 실행 차단 ───────────────────────────────────────────────────
     def _find_running_manager(self):
@@ -145,20 +202,37 @@ class ServerManagerApp:
             proc = psutil.Process(pid)
             if not proc.is_running():
                 return None
-            if "server_manager.py" in " ".join(proc.cmdline()).lower():
-                return pid
+            cmdline = proc.cmdline()
+            if "server_manager.py" not in " ".join(cmdline).lower():
+                return None
+            try:
+                cwd = proc.cwd()
+            except Exception:
+                cwd = None
+            # 145 에는 LogBook 관리 프로그램도 같은 이름이다(계획 81). 다른 백엔드의 것으로 확인될 때만 넘어간다
+            if control.is_manager_of(cmdline, cwd, SCRIPT_PATH) is False:
+                return None
+            return pid
         except Exception:
             return None                      # 사망·권한 부족 등 → 막지 않는다
-        return None
 
     def _abort_if_already_running(self):
-        """다른 Server Manager 가 확인되면 알리고 종료한다. 종료했으면 True."""
-        other = self._find_running_manager()
+        """다른 Server Manager 가 확인되면 알리고 종료한다. 종료했으면 True.
+
+        계획 81 — 이름 있는 뮤텍스를 먼저 본다. 뮤텍스가 이미 있으면 확실한 중복이다(PID 를 못 찾아도 막는다).
+        뮤텍스를 모르는 옛 관리 프로그램이 떠 있을 수 있으니 뮤텍스를 얻어도 PID 파일 확인은 한다."""
+        if not self.mutex.acquire():
+            other = self._find_running_manager() or "?"
+        else:
+            other = self._find_running_manager()
         if other is None:
             return False
-        events.append_event(LOG_DIR, "L1", "duplicate_launch_blocked", {"running_pid": other})
+        events.append_event(LOG_DIR, "L1", "duplicate_launch_blocked",
+                            {"running_pid": other, "hidden": self.hidden})
         # 아직 _setup_window 전이라 빈 기본 창이 떠 있다 — 경고 뒤에 그게 보이면 안 된다.
         self.root.withdraw()
+        if self.hidden:
+            return True     # 숨김 모드: 보이지 않는 확인 창에서 멈추지 않게 기록만 남기고 끝낸다
         messagebox.showwarning(
             "HiTESS WorkBench — Server Manager",
             f"이미 실행 중입니다 (PID {other}).\n\n"
@@ -280,7 +354,11 @@ class ServerManagerApp:
         self.log_text.tag_config("dim",     foreground=FG_DIM)
 
     # ── 로그 출력 ────────────────────────────────────────────────────────
-    def _log(self, message: str, tag: str = "info"):
+    def _log(self, message: str, tag: str = "info", persist: bool = True):
+        """창의 로그 칸에 한 줄. persist 면 logs/manager/ 에도 남긴다(서버 콘솔이 숨김 모드의 진행을 읽는다).
+        uvicorn 출력 줄은 이미 logs/uvicorn/ 에 있으므로 persist=False 로 부른다."""
+        if persist:
+            self.manager_log.write(f"[{tag}] {message}")
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.log_text.configure(state="normal")
         self.log_text.insert("end", f"[{timestamp}] ", "dim")
@@ -364,6 +442,7 @@ class ServerManagerApp:
             # MySQL 테이블 생성)인 정상 서버를 좀비로 오판해 사살한다.
             # 모든 재시작(크래시·좀비·수동·업데이트)이 이 길목을 지난다.
             self.health_tracker.reset()
+            self.api_next_restart_at = None
             self._set_running(True)
             self._log("uvicorn 서버 시작됨 (port 9091)", "success")
             events.append_event(LOG_DIR, "L1", "server_start", {"pid": self.server_proc.pid})
@@ -403,7 +482,7 @@ class ServerManagerApp:
                 tag = "warning"
             elif "started" in line or "running" in line.lower() or "Application startup" in line:
                 tag = "success"
-            self.root.after(0, self._log, line, tag)
+            self.root.after(0, self._log, line, tag, False)
         # 프로세스 종료됨 — 어느 프로세스의 종료인지 함께 알린다(스테일 콜백 가드용).
         self.root.after(0, self._on_server_exit, proc)
 
@@ -428,6 +507,7 @@ class ServerManagerApp:
             return
         # 여기까지 왔으면 의도치 않은 종료(크래시) → 자동 재시작을 시도한다.
         self._log("서버 프로세스가 예기치 않게 종료되었습니다.", "error")
+        self.api_crashes += 1
         detail = diagnostics.collect()          # 호스트 지표만 — 죽은 PID 는 조회하지 않는다
         if self.server_proc is not None:
             # 죽은 PID 를 '사실'로만 남긴다. 이 PID 를 psutil 로 조회하면
@@ -454,10 +534,12 @@ class ServerManagerApp:
         threading.Thread(target=self._probe_health, args=(proc,), daemon=True).start()
 
     def _probe_health(self, proc):
+        started = time.monotonic()
         ok = health.probe()
-        self.root.after(0, self._on_health_result, ok, proc)
+        latency_ms = round((time.monotonic() - started) * 1000) if ok else None
+        self.root.after(0, self._on_health_result, ok, proc, latency_ms)
 
-    def _on_health_result(self, ok, proc):
+    def _on_health_result(self, ok, proc, latency_ms=None):
         """관측 결과를 상태로 환산하고, 전이가 일어난 순간에만 행동한다.
 
         이 메서드는 root.after(0, ...) 를 거쳐 항상 메인 스레드에서 실행된다 —
@@ -469,6 +551,8 @@ class ServerManagerApp:
         # kill_survivors/_kill_port)까지 이어진다.
         if proc is not self.server_proc:
             return
+        if ok and latency_ms is not None:
+            self.health_latency_ms = latency_ms     # 서버 콘솔의 '응답 n초'
 
         state, changed = self.health_tracker.record(ok, now=time.time())
         if not changed:
@@ -504,6 +588,7 @@ class ServerManagerApp:
 
         pid = self.server_proc.pid
         self._log("3분간 응답이 없습니다 — 강제 재시작합니다.", "error")
+        self.api_crashes += 1
 
         snapshot = diagnostics.collect(uvicorn_pid=pid)
         # children 의 create_time 은 epoch float 그대로 남긴다. 이 dict 들은 기록
@@ -730,6 +815,7 @@ class ServerManagerApp:
                                 {"reason": reason,
                                  "delay_sec": round(delay),
                                  "level": self.restart_policy.backoff_level})
+            self.api_next_restart_at = time.time() + delay      # 서버 콘솔의 '재시작 대기'
             # ⚠ 이 대기 콜백에서 intentional_stop 을 읽으면 안 된다. 그 플래그를
             #   지우는 곳이 _start_server 뿐인데 거부당하는 대상이 바로 그
             #   _start_server 라, 없앤 영구 정지가 그대로 부활한다.
@@ -739,6 +825,7 @@ class ServerManagerApp:
         # on_crash 가 "go" 를 낼 때 시도를 스스로 기록한다.
         # 여기서 record_attempt 를 또 부르면 이중 카운트로 예산이 절반이 된다.
         self._log(f"{RESTART_DELAY_MS // 1000}초 후 자동으로 재시작합니다.", "warning")
+        self.api_next_restart_at = time.time() + RESTART_DELAY_MS / 1000
         self.root.after(RESTART_DELAY_MS, fire)
 
     def _schedule_auto_restart(self):
@@ -789,6 +876,7 @@ class ServerManagerApp:
     def _stop_server(self):
         # 이 종료는 코드가 '의도적으로' 내리는 것(Stop/Update/앱 종료) → 자동 재시작 대상이 아니다.
         self.intentional_stop = True
+        self.api_next_restart_at = None
         if self.server_proc and self.server_proc.poll() is None:
             self._log("서버를 중지하는 중...", "warning")
             self.server_proc.terminate()
@@ -817,15 +905,54 @@ class ServerManagerApp:
         self.update_btn.configure(state="disabled", text="Updating...")
         threading.Thread(target=self._update_worker, daemon=True).start()
 
+    def _on_ui_and_wait(self, fn, timeout=UI_WAIT_TIMEOUT_SEC):
+        """화면 스레드에서 fn 을 돌리고 끝날 때까지 기다린다(업데이트 스레드에서 부른다).
+
+        (성공 여부, 실패 설명)을 돌려준다. 예전에는 서버 중지를 root.after 로 맡기기만 하고 기다리지 않아,
+        중지가 끝나기 전에 git pull 이 시작될 수 있었다(계획 81 검토)."""
+        done = threading.Event()
+        errors = []
+
+        def run():
+            try:
+                fn()
+            except Exception as exc:
+                errors.append(f"{type(exc).__name__}: {exc}")
+            finally:
+                done.set()
+
+        self.root.after(0, run)
+        if not done.wait(timeout=timeout):
+            return False, f"{timeout}초 안에 끝나지 않음"
+        if errors:
+            return False, errors[0]
+        return True, ""
+
     def _update_worker(self):
+        """순서: 서버 중지 → git pull → (requirements 가 바뀌었으면) pip → 재시작.
+
+        LogBook 과 달리 먼저 끈다 — 돌던 해석이 저장소 안 파일을 쥐고 있으면 pull 이 실패할 수 있어서다.
+        계획 81 에서 바뀐 것: 중지가 끝나기를 기다리고(실패하면 멈추고 다시 켠다), pull 이 실패해도
+        서버를 옛 코드로 다시 켠다(예전에는 꺼진 채로 남았다 — 관리 프로그램이 살아 있어 와치독도 손대지 않는다).
+        결과는 status.json 의 update.last 로 서버 콘솔에 보인다."""
         self.root.after(0, self._log, "=" * 50, "dim")
         self.root.after(0, self._log, "업데이트를 시작합니다.", "info")
+        started = time.time()
 
         # 1. 서버 중지
+        self.update_step = "1/4 서버 중지"
         self.root.after(0, self._log, "[1/4] 서버 중지 중...", "info")
-        self.root.after(0, self._stop_server)
+        stopped, why = self._on_ui_and_wait(self._stop_server)
+        if not stopped:
+            self.root.after(0, self._log, f"서버 중지 실패({why}). Update 를 멈춥니다.", "error")
+            events.append_event(LOG_DIR, "L1", "update_stop_failed", {"error": why[:300]})
+            self.root.after(0, self._post_update_start)
+            self._record_update(started, False, "", "", f"서버 중지 실패: {why}")
+            self._finish_update()
+            return
 
         # 2. git pull (Before/After 해시 기록)
+        self.update_step = "2/4 git pull"
         self.root.after(0, self._log, "[2/4] git pull origin main", "info")
         before_hash = self._get_git_hash()
         if before_hash:
@@ -833,17 +960,27 @@ class ServerManagerApp:
 
         ok, pull_lines = self._run_cmd_capture(["git", "pull", "origin", "main"], cwd=str(BASE_DIR.parent))
         if not ok:
-            self.root.after(0, self._log, "git pull 실패. Update aborted.", "error")
+            self.root.after(0, self._log, "git pull 실패. Update aborted — 서버를 옛 코드로 다시 켭니다.", "error")
             for line in pull_lines[-5:]:
                 self.root.after(0, self._log, f"  {line}", "error")
+            self.root.after(0, self._post_update_start)
+            self._record_update(started, False, before_hash, before_hash,
+                                "git pull 실패: " + (pull_lines[-1] if pull_lines else ""))
             self._finish_update()
             return
 
         after_hash = self._get_git_hash()
         if after_hash:
             self.root.after(0, self._log, f"  After:  {after_hash}", "dim")
+        code_changed = bool(before_hash and after_hash and before_hash != after_hash
+                            and self._manager_code_changed(before_hash, after_hash))
+        if code_changed:
+            self.code_changed = True
+            self.root.after(0, self._log, "  관리 프로그램 코드가 바뀌었습니다. 관리 프로그램을 다시 띄워야 반영됩니다.",
+                            "warning")
 
         # 3. requirements.txt 변경 시만 pip install
+        self.update_step = "3/4 의존성 확인"
         self.root.after(0, self._log, "[3/4] 의존성 변경 확인...", "info")
         if self._requirements_changed():
             self.root.after(0, self._log, "  requirements.txt 변경 감지 → pip install 실행", "warning")
@@ -852,6 +989,7 @@ class ServerManagerApp:
             self.root.after(0, self._log, "  의존성 변경 없음 — pip install 건너뜀", "dim")
 
         # 4. 서버 재시작 + 헬스 체크
+        self.update_step = "4/4 서버 재시작"
         self.root.after(0, self._log, "[4/4] 서버를 재시작합니다.", "success")
         self.root.after(0, self._post_update_start)
 
@@ -861,7 +999,28 @@ class ServerManagerApp:
 
         self.root.after(0, self._log, "업데이트가 완료되었습니다.", "success")
         self.root.after(0, self._log, "=" * 50, "dim")
+        self._record_update(started, True, before_hash, after_hash, "", code_changed)
         self._finish_update()
+
+    def _record_update(self, started, ok, before, after, message, code_changed=False):
+        """서버 콘솔이 볼 마지막 Update 결과(status.json 의 update.last)."""
+        self.last_update = {"started_at": started, "finished_at": time.time(), "ok": ok,
+                            "before": before, "after": after, "message": message[:300],
+                            "manager_code_changed": code_changed}
+        if after:
+            self.git_hash = after
+        events.append_event(LOG_DIR, "L1", "update_done" if ok else "update_failed",
+                            {"before": before, "after": after, "message": message[:300]})
+
+    def _manager_code_changed(self, before, after):
+        """pull 로 관리 프로그램 코드가 바뀌었는지. 모르면 바뀐 것으로 본다(다시 띄우라는 안내가 낫다)."""
+        try:
+            r = subprocess.run(["git", "diff", "--name-only", before, after, "--", *MANAGER_CODE_PATHS],
+                               cwd=str(REPO_ROOT), capture_output=True, text=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            return r.returncode != 0 or bool(r.stdout.strip())
+        except Exception:
+            return True
 
     def _get_git_hash(self) -> str:
         """현재 git HEAD short hash 반환. 실패 시 빈 문자열."""
@@ -961,21 +1120,181 @@ class ServerManagerApp:
 
     def _finish_update(self):
         self.is_updating = False
+        self.update_step = ""
         self.root.after(0, self.update_btn.configure, {"state": "normal", "text": "⟳  Update"})
 
+    # ── 서버 콘솔 연결(계획 81) ─────────────────────────────────────────
+    def _stop_all(self):
+        """서버를 끈다. 여러 번 불러도 같다."""
+        self._stop_server()
+        self._log("서버가 중지되었습니다.", "warning")
+
+    def _start_all(self):
+        """꺼져 있으면 켠다. 여러 번 불러도 같다. 사람이 켠 것이므로 재시작 예산과 백오프를 초기화한다."""
+        self.restart_policy.reset()
+        if not self._start_server():
+            self._schedule_auto_restart()
+            return False
+        return True
+
+    def _process_rows(self):
+        running = bool(self.server_proc and self.server_proc.poll() is None)
+        if running:
+            state = "running"
+        elif self.is_updating:
+            state = "updating"
+        elif self.starting:
+            state = "starting"
+        elif self.intentional_stop:
+            state = "stopped"
+        else:
+            state = "restarting" if self.api_next_restart_at else "down"
+        return [{"key": "api", "name": "API", "port": API_PORT,
+                 "pid": self.server_proc.pid if running else None, "state": state,
+                 "next_restart_at": self.api_next_restart_at, "crashes": self.api_crashes,
+                 "log": "uvicorn"}]
+
+    def _status_data(self):
+        return {
+            "server": SERVER_NAME,
+            "instance": self.instance,
+            "manager_pid": os.getpid(),
+            "started_at": self.started_at,
+            "hidden": self.hidden,
+            "window_visible": self.root.state() != "withdrawn",
+            "intentional_stop": self.intentional_stop,
+            "processes": self._process_rows(),
+            "health": {"state": self.health_tracker.state, "fail_streak": self.health_tracker.fail_streak,
+                       "last_ok_at": self.health_tracker.last_ok_at, "latency_ms": self.health_latency_ms},
+            "db_reachable": self.db_reachable,
+            "git": {"hash": self.git_hash},
+            "update": {"running": self.is_updating, "step": self.update_step, "last": self.last_update},
+            "code_changed": self.code_changed,
+            "requests": self.recent_requests,
+        }
+
+    def _status_tick(self):
+        """3초마다 status.json. 화면 스레드에서 쓰므로 화면 스레드가 막히면 멈추고, 콘솔은 그것으로 '응답 없음'을 안다."""
+        self.root.after(STATUS_INTERVAL_MS, self._status_tick)
+        try:
+            control.write_status(LOG_DIR, self._status_data())
+        except Exception as exc:
+            self.manager_log.write(f"[error] status.json 쓰기 실패: {type(exc).__name__}: {exc}")
+
+    def _remember_request(self, req, ok, message):
+        self.recent_requests = ([{"id": req.get("id"), "action": req.get("action"), "ok": ok,
+                                  "message": message, "at": time.time()}] + self.recent_requests)[:10]
+        events.append_event(LOG_DIR, "L1", "control_request",
+                            {"id": req.get("id"), "action": req.get("action"), "ok": ok, "message": message})
+
+    def _request_tick(self):
+        self.root.after(REQUEST_INTERVAL_MS, self._request_tick)
+        try:
+            taken = control.take_requests(LOG_DIR, self.instance)
+        except Exception as exc:
+            self.manager_log.write(f"[error] 요청 읽기 실패: {type(exc).__name__}: {exc}")
+            return
+        reasons = {control.EXPIRED: "버림(너무 오래된 요청)",
+                   control.OTHER_INSTANCE: "버림(이전 관리 프로그램에 보낸 요청)",
+                   control.BROKEN: "버림(읽을 수 없는 요청 파일)",
+                   control.UNKNOWN_ACTION: "버림(모르는 요청)"}
+        for req, verdict in taken:
+            if verdict != control.RUN:
+                self._remember_request(req, False, reasons.get(verdict, verdict))
+                continue
+            try:
+                ok, message = self._run_request(req)
+            except Exception as exc:
+                ok, message = False, f"실패: {type(exc).__name__}: {exc}"[:300]
+            control.finish(req)
+            self._remember_request(req, ok, message)
+
+    def _run_request(self, req):
+        """요청 하나를 실행하고 (성공, 설명)을 돌려준다. Update 가 도는 동안은 창 보이기와 숨기기만 받는다."""
+        action = req.get("action")
+        args = req.get("args") or {}
+        if action in ("show_window", "hide_window"):
+            if action == "show_window":
+                self.root.deiconify()
+                self.root.lift()
+            else:
+                self.root.withdraw()
+            return True, "창을 " + ("보임" if action == "show_window" else "숨김")
+        if self.is_updating:
+            return False, "Update 진행 중이라 받지 않음"
+        self._log(f"서버 콘솔 요청: {action} {args or ''}".rstrip(), "info")
+        if action == "update":
+            self._run_update()
+            return True, "Update 시작"
+        if action == "stop_all":
+            self._stop_all()
+            return True, "서버 끔"
+        if action == "start_all":
+            ok = self._start_all()
+            return ok, "서버 켬" if ok else "서버 시작 실패(자동 재시작 예약)"
+        if action == "restart":
+            target = str(args.get("target") or "all").lower()
+            if target not in ("all", "api"):
+                return False, f"모르는 대상: {target}"
+            self._stop_server()
+            ok = self._start_all()
+            return ok, "서버 다시 시작" if ok else "서버 시작 실패(자동 재시작 예약)"
+        if action == "quit":
+            self.root.after(500, self._on_close)     # 결과를 status.json 에 한 번 남길 틈을 둔다
+            return True, "관리 프로그램을 끝냄(서버도 끔)"
+        return False, f"모르는 요청: {action}"
+
     # ── 종료 ─────────────────────────────────────────────────────────────
+    def _on_window_close(self):
+        """창의 X. 숨김 모드(서버 콘솔이 띄움)에서는 창만 숨긴다 — 문제를 보려고 연 창을 닫다가 서버를 끄지 않게.
+        서버를 끄는 것은 서버 콘솔의 [모두 끄기]나 관리 프로그램 끝내기."""
+        if self.hidden:
+            self.root.withdraw()
+            self._log("창을 숨겼습니다(서버는 그대로 돎).", "dim")
+            return
+        self._on_close()
+
     def _on_close(self):
         self._stop_server()
         events.append_event(LOG_DIR, "L1", "manager_stop")
         # PID 파일을 지워야 L2 가 '정상 종료' 와 '급사' 를 구분할 수 있다.
         pidfile.clear(LOG_DIR)
+        try:
+            control.write_status(LOG_DIR, {**self._status_data(), "stopped": True})
+        except Exception:
+            pass
         self.uvicorn_log.close()
+        self.manager_log.close()
         self.root.destroy()
 
 
+def _redirect_output_for_hidden():
+    """pythonw 로 돌면 표준 출력과 오류가 없다. 잡히지 않은 오류가 아무 데도 안 남지 않게 파일로 돌린다."""
+    folder = LOG_DIR / "manager"
+    folder.mkdir(parents=True, exist_ok=True)
+    stream = open(folder / "stderr.log", "a", encoding="utf-8", buffering=1)
+    stream.write(f"\n===== {datetime.now().isoformat(timespec='seconds')} 시작 (PID {os.getpid()}) =====\n")
+    sys.stdout = stream
+    sys.stderr = stream
+
+    def hook(exc_type, exc, tb):
+        import traceback
+        traceback.print_exception(exc_type, exc, tb, file=stream)
+
+    sys.excepthook = hook
+    threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+    return hook
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="HiTESS WorkBench Server Manager")
+    parser.add_argument("--hidden", action="store_true", help="창을 숨긴 채 돈다(서버 콘솔이 띄울 때, 계획 81)")
+    opts = parser.parse_args()
+    hook = _redirect_output_for_hidden() if opts.hidden else None
     root = tk.Tk()
-    app = ServerManagerApp(root)
+    if hook is not None:
+        root.report_callback_exception = hook
+    app = ServerManagerApp(root, hidden=opts.hidden)
     # 중복 실행으로 막혔으면 root 는 이미 파괴됐다 — mainloop 에 들어가지 않는다.
     if not app.aborted:
         root.mainloop()
