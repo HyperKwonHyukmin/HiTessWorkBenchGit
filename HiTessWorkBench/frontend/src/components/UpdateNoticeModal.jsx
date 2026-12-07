@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { Dialog, Transition } from '@headlessui/react';
 import { Copy, ExternalLink, Megaphone, X } from 'lucide-react';
 import { useToast } from '../contexts/ToastContext';
@@ -37,9 +37,21 @@ export default function UpdateNoticeModal({ isOpen, entryId, onClose, onViewed }
     viewListeners.add(onViewed);
     return () => { viewListeners.delete(onViewed); };
   }, [isOpen, onViewed]);
+  // 창 안에서 다른 안내로 옮겨 가면 [주소 복사], [브라우저로 열기] 도 그 안내를 가리켜야 한다(2026-12-07).
+  // 예전에는 창을 열 때 받은 entryId 만 써서, 옮겨 간 뒤에도 처음 안내(전체 안내로 열면 '그때그때 최신') 주소가 나갔다.
+  // iframe 주소는 entryId 그대로 둔다(바꾸면 창 안 페이지가 다시 불러와진다).
+  const [viewedId, setViewedId] = useState(entryId);
+  useEffect(() => { if (isOpen) setViewedId(entryId); }, [isOpen, entryId]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const track = (id) => { if (id) setViewedId(id); };
+    viewListeners.add(track);
+    return () => { viewListeners.delete(track); };
+  }, [isOpen]);
+  const shownId = viewedId || entryId;
   const { showToast } = useToast();
   const copyLink = async () => {
-    const url = await copyUpdateLink(entryId);
+    const url = await copyUpdateLink(shownId);
     if (url) showToast(`안내 주소를 복사했습니다: ${url}`, 'success');
     else showToast('복사하지 못했습니다.', 'error');
   };
@@ -64,7 +76,7 @@ export default function UpdateNoticeModal({ isOpen, entryId, onClose, onViewed }
                     className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-white/90 hover:bg-white/10">
                     <Copy size={14} aria-hidden="true" /> 주소 복사
                   </button>
-                  <button type="button" onClick={() => openUpdateInBrowser(entryId)}
+                  <button type="button" onClick={() => openUpdateInBrowser(shownId)}
                     className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-white/90 hover:bg-white/10">
                     <ExternalLink size={14} aria-hidden="true" /> 브라우저로 열기
                   </button>
