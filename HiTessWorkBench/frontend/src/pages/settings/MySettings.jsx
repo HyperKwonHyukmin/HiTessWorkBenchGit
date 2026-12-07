@@ -14,6 +14,7 @@ import { usePreferences } from '../../contexts/PreferencesContext';
 import { useAppCatalogue, useFavorites, findAppByAnyName, getAppMenuName } from '../../contexts/DashboardContext';
 import { useRecentActivity } from '../../contexts/RecentActivityContext';
 import { NOTIFICATION_KINDS } from '../../constants/notificationKinds';
+import { LEGACY_ADMIN_MENUS } from '../../constants/adminMenus';
 
 // App.jsx 의 landing_menu 적용 effect 가 인정하는 메뉴 상수와 같은 목록이어야 한다.
 // (여기에만 있는 값을 고르면 로그인 시 무시되고 Dashboard 로 열린다.)
@@ -33,8 +34,7 @@ const ADMIN_MENU_ITEMS = [
   { menu: 'System Management',   label: 'System Management' },
   { menu: 'Usage Reports',       label: 'Usage Reports' },
   { menu: 'App Settings',        label: 'App Settings' },
-  { menu: 'History',             label: 'History' },
-  { menu: 'Automation Council',  label: 'Automation Council' },
+  { menu: 'Update History',      label: 'Update History' },
 ];
 
 /** 서버 동기화 상태 배지 — PreferencesContext.status(idle|loading|ready|offline). */
@@ -146,7 +146,8 @@ export default function MySettings() {
 
         <Card title="시작 화면" description="로그인 직후 자동으로 열릴 화면을 고릅니다. Dashboard 는 기본값입니다.">
           <select
-            value={prefs?.landing_menu || 'Dashboard'}
+            // 옛 이름(History 등)으로 저장된 값은 지금 메뉴 이름으로 보여 준다(App.jsx 도 같은 화면을 연다).
+            value={LEGACY_ADMIN_MENUS[prefs?.landing_menu] || prefs?.landing_menu || 'Dashboard'}
             onChange={(e) => onLandingChange(e.target.value === 'Dashboard' ? null : e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           >

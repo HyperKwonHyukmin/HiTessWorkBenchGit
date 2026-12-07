@@ -37,8 +37,8 @@
 - 폴더 `HiTessWorkBenchBackEnd/HistoryWeb/`(**git 추적** → 145 `git pull` 로 내용 반영): `index.html`(그리기만) · `data.events.js`(사람이 쓰는 내용 — 시기·앱 등장·주요 변화, 큰 변화는 줄 끝 `true`) ·
   `data.auto.js`(숫자 — **`python -X utf8 scripts/history_build.py`** 가 WorkBench·WorkBenchSubModule·Logbook git 기록에서 뽑는다. 70 에서만 실행, 145 에는 하위 저장소가 없다) · `fonts/`.
   새 일이 생기면 `data.events.js` 에 한 줄 + 스크립트 실행 + 커밋.
-- 앱 안: `Administration > Development History`(`pages/Administration/DevelopmentHistory.jsx`) 가 같은 페이지를 `?embed=1` iframe 으로 넣는다(머리 띠 축소 · 페이지가 postMessage 로 제 높이를 알려 스크롤 한 겹).
-  '주소 복사'·'브라우저로 열기' 의 주소는 `utils/publicPageUrl.js`(+테스트) — 앱이 쓰는 https(자체 인증서)를 브라우저용 `http://…:9091` 로 바꾼다. 관리자 메뉴 등록 5곳 = `adminMenus.js`·`Sidebar.jsx`·`App.jsx`·`Layout.jsx`·`MySettings.jsx`.
+- **입구는 Hi-TESS 메인 페이지 하나**(2026-12-07 사용자 결정 '개발 연대기도 Hi-TESS Web 으로'): 01 구역 머리의 'Hi-TESS 개발 연대기' 줄과 주소 안내의 짧은 주소 `hitess.hd.com/history`(LogBook `portal.json` redirects → 9091 `/history`). 페이지 파일은 그대로 여기(9091)에서 낸다 — 옮긴 것은 입구다.
+  앱의 `Administration > Development History`(iframe 으로 넣던 화면)는 없앴다. 옛 메뉴 이름 `History`, `Development History` 는 저장된 시작 화면용으로 `Update History` 로 보인다(`constants/adminMenus.js` `LEGACY_ADMIN_MENUS`). `?embed=1` 처리는 페이지에 남아 있지만 이제 쓰는 곳이 없다.
 - 공개 페이지라 내부 주소·계정·보안 세부(예: 옛 로그인 방식)는 적지 않는다. 동료 이름은 앱 만든 사람으로 나온다.
 - ⚠ 로그인 없는 파일 경로(`/history/{파일}`·`/newsletter/{호}/{파일}`)는 `resolve()` 전에 경로 모양(`_SAFE_ASSET_RE` — 이름 글자와 `/` 만)부터 거른다.
   `//호스트/공유/x.js` 같은 UNC 경로가 오면 404 를 내기 전에 서버가 그 호스트로 접속했다(커밋 전 리뷰 '막아야 함', 뉴스레터 라우터도 함께 고침). 공개 파일 경로를 새로 만들면 같은 검사를 넣을 것.

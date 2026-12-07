@@ -4,6 +4,8 @@
 
 ## 결정 (사용자, 2026-11-25)
 - WorkBench 관리자 메뉴에 두고, 따로 브라우저 주소로도 연다.
+- **2026-12-07 바뀜(사용자 결정 "협의체: Hi-TESS Web 의 /council/ 만 남기고 나머지에서 모두 제거")**: 입구는 메인 페이지 연구실 전용 `/lab/council` → `https://10.14.42.145:9091/council/` 하나. 앱 메뉴와 관리자 웹 콘솔의 'Automation Council' 은 없앴다. 화면 파일 `AutomationCouncil.jsx` 는 `/council/` 이 그대로 쓰므로 남긴다.
+  연구실 전용 입구의 권한도 LogBook LV3 에서 **WorkBench 관리자**(LogBook `whoami` 의 `wb_admin`)로 맞췄다 — 화면을 내는 서버가 WB `is_admin` 으로 거르기 때문에 LV3 이지만 WB 관리자가 아닌 사람은 넘어가도 401 을 보던 어긋남.
 - **관리자 계정(is_admin)만** 본다. 전사 공개 아님. 팀장과 실장님 계정에는 사용자가 직접 관리자 권한을 준다.
 - 과제와 기록의 생성, 수정, 삭제는 관리자 누구나.
 - 볼 것: 과제 목록, 의뢰 부서, 진행 상황, 팀장과 실장님 의견.
@@ -15,7 +17,7 @@
 | 표 | `models.CouncilTask`(council_tasks), `models.CouncilNote`(council_notes). 새 표라 시작 때 create_all 로 생긴다 |
 | API | `app/routers/council.py` `/api/council/*` — 모두 `require_admin`. `/access` 만 비관리자에게 200 {allowed:false} |
 | 브라우저 페이지 | `/council/` = `AdminWeb/council.html`(관리자 콘솔과 같은 빌드, `routers/admin_web.py`). 입구 `src/council/CouncilApp.jsx` |
-| 앱 메뉴 | ADMINISTRATION > `Automation Council` (`pages/Administration/AutomationCouncil.jsx`, 관리자 콘솔 /admin/ 에도) |
+| 앱 메뉴 | 없음(2026-12-07 없앰). 예전에는 ADMINISTRATION > `Automation Council`, 관리자 콘솔 /admin/ 에도 있었다 |
 | 화면 규칙 | `utils/councilTasks.js`(+테스트): 상태, 지연, 14일 멈춤, 거르기, 부서별과 상태별 묶기 |
 
 - 상태 = 검토 중, 개발 중, 시험 운영, 완료, 보류. 상태를 바꾸면 서버가 '상태 변경' 기록을 남긴다(고치거나 지울 수 없음).
@@ -62,7 +64,6 @@
   - ⚠ 145 가 예비 키로 바꾸거나 인증서를 다시 만들면 이 두 파일도 새로 만들어 다시 돌려야 한다.
   - 확인(2026-11-25, 이 PC): 이미 등록된 PC 에서 '이미 등록', 지문을 바꾼 사본은 거부, crt 없으면 안내. 인증서가 등록된 이 PC 의 크롬은 https://10.14.42.145:9091 을 secure 로 연다.
     **새 PC 에서 실제로 등록하는 갈래는 시험하지 않음**(이 PC 에는 이미 있음).
-- exe 의 관리자 메뉴는 관리자 비밀번호 게이트를 거친다(Automation Council 도 `ADMIN_MENUS` 라 같음).
 - 팀장, 실장님에게 is_admin 을 주면 다른 관리 기능(가입 승인, App Settings, All Projects 등)도 열린다. 사용자가 알고 정함.
 
 ## 상태

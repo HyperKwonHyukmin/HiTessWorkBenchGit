@@ -48,8 +48,6 @@ const SystemSettings = lazy(() => import('./pages/Administration/SystemSettings'
 const AnalysisManagement = lazy(() => import('./pages/Administration/AnalysisManagement'));
 const AllProjects = lazy(() => import('./pages/Administration/AllProjects'));
 const UpdateHistory = lazy(() => import('./pages/Administration/UpdateHistory'));
-const DevelopmentHistory = lazy(() => import('./pages/Administration/DevelopmentHistory'));
-const AutomationCouncil = lazy(() => import('./pages/Administration/AutomationCouncil'));
 const UsageReports = lazy(() => import('./pages/Administration/UsageReports'));
 const AppCommunityManagement = lazy(() => import('./pages/Administration/AppCommunityManagement'));
 const AppSettings = lazy(() => import('./pages/Administration/AppSettings'));
@@ -182,7 +180,6 @@ function AppInner() {
       // 관리자 메뉴는 위에서 걸러졌음
       'User Management', 'Analysis Management', 'All Projects', 'System Management', 'Usage Reports',
       'App Settings', 'App Community', 'API Apps', 'History', 'Update History', 'Development History',
-      'Automation Council',
     ]);
     if (KNOWN.has(landing)) resetNavigation(landing);
   }, [
@@ -618,16 +615,11 @@ function AppInner() {
       case 'Independent Tank Assessment': return <IndependentTankAssessment />;
       case 'Section Property Calculator': return <SectionPropertyCalculator />;
       case 'Plate Structure Analysis': return <PlateStructureAnalysis />;
-      // 관리자 이력 — Update History · Development History 를 한 메뉴의 탭으로(constants/adminMenus.js).
+      // 관리자 업데이트 이력. History, Development History 는 옛 이름(개발 연대기는 2026-12-07 메인 페이지로 옮김).
       case 'History':
       case 'Update History':
       case 'Development History':
-        return (
-          <AdminTabHub
-            group="History"
-            renderTab={(tab) => (tab === 'Development History' ? <DevelopmentHistory /> : <UpdateHistory />)}
-          />
-        );
+        return <UpdateHistory />;
       case 'Component Wizard':
       case 'Simple Beam Assessment':
       case 'Simple Beam Analyzer': return <SimpleBeamAssessmentPage />;
@@ -637,7 +629,6 @@ function AppInner() {
       case 'Analysis Management': return <AnalysisManagement />;
       case 'All Projects': return <AllProjects />;
       case 'Usage Reports': return <UsageReports />;
-      case 'Automation Council': return <AutomationCouncil />;
       // App Settings · App Community · API Apps 를 한 메뉴의 탭으로(constants/adminMenus.js).
       case 'App Settings':
       case 'App Community':

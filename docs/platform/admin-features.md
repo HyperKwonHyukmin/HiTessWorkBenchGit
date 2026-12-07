@@ -22,6 +22,9 @@ Outlook **숨은 참조(BCC)** 에 붙여 보낸다(주소 노출·전체 회신
 
 145 화면 체류 기록(`access_sessions.page_seconds`, 10-20~11-11)을 근거로 사이드바 ADMINISTRATION 을 10칸 → 7칸으로 줄였다.
 거의 안 쓰던 App Community(0분)·API Apps(5회 1분 미만)는 **App Settings 의 탭**, Update History·Development History 는 **History 메뉴의 탭**.
+2026-12-07 Hi-TESS 전체 배치 정리(사용자 결정): 개발 연대기는 메인 페이지 `/history` 로, 협의체(Automation Council)는 메인 페이지 연구실 전용 `/lab/council` → `/council/` 하나로, 요청 창구(User Requests, App 게시판)는 메인 페이지 게시판 `/board` 하나로 옮겼다.
+그래서 History 묶음은 `Update History` 한 칸이 됐고(옛 이름은 `LEGACY_ADMIN_MENUS`), 관리자 웹 콘솔 '소통' 은 공지만 남았다. App 소식 허브(`AppCommunityHub`)는 공지만 보이고 '의견 남기기' 가 게시판을 브라우저로 연다(`utils/hitessBoard.js`).
+서버의 기능 요청 쓰기(새 글, 고치기, 추천, 답변)는 410 과 게시판 안내 문구를 돌려준다(옛 exe 대비, `routers/support.py` `BOARD_MOVED_DETAIL`). 옛 글 목록과 지우기는 남겼고 DB 의 옛 글은 지우지 않았다.
 탭도 옛 메뉴 이름으로 이동한다(`constants/adminMenus.js` `ADMIN_TAB_GROUPS` + `components/admin/AdminTabHub.jsx`) — 저장된 시작 화면·체류 기록·뒤로 가기가 탭 단위로 그대로다.
 옛 별칭 `System Settings` 는 지웠다. 관리자 화면을 새로 묶을 때는 `ADMIN_TAB_GROUPS` 에 더하고 이름을 `ADMIN_MENUS` 에도 넣을 것(빠지면 비관리자 가드 우회, 시험이 잡음).
 **사용자 결정(같은 날): 이 7칸 구성으로 유지** — Analysis Management 통합(이력 표 → All Projects, 통계 → Usage Reports)은 하지 않기로 했다. 다시 꺼낼 때는 주 사용자인 김한별 책임에게 쓰는 용도부터 확인. 조회 스크립트는 UNC `UnLock\admin_menu_usage.py`(145 백엔드 폴더에서 실행).

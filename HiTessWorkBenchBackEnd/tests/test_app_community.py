@@ -80,43 +80,24 @@ def test_app_and_global_notices_are_not_mixed(admin_client, db_session):
     assert [item["title"] for item in global_notices.json()] == ["전체 공지"]
 
 
-def test_request_author_comes_from_authenticated_user(admin_client, db_session):
+def test_feature_request_writes_are_closed(admin_client, db_session):
+    """요청 창구는 Hi-TESS 게시판 하나(2026-12-07). 옛 exe 가 보내는 새 글, 고치기, 추천, 답변은 410 과 안내 문구."""
     _seed_app_space(db_session)
-    response = admin_client.post("/api/feature-requests", json={
-        "app_key": APP_KEY,
-        "title": "작성자 위조 방지",
-        "content": "요청 내용",
-        "author_id": "SPOOFED",
-        "author_name": "위조 사용자",
-    })
-
-    assert response.status_code == 200
-    assert response.json()["author_id"] == "ADMIN001"
-    assert response.json()["author_name"] == "관리자"
-
-
-def test_regular_user_can_create_board_post(admin_client, db_session):
-    _seed_app_space(db_session)
-    db_session.add(models.User(
-        employee_id="USER001",
-        name="일반 사용자",
-        company="HHI",
-        is_active=True,
-        is_admin=False,
-    ))
+    req = models.FeatureRequest(app_key=APP_KEY, title="옛 글", content="내용", author_id="ADMIN001", author_name="관리자")
+    db_session.add(req)
     db_session.commit()
-    app.dependency_overrides[require_auth] = lambda: "USER001"
-
-    response = admin_client.post("/api/feature-requests", json={
-        "app_key": APP_KEY,
-        "title": "일반 사용자 게시글",
-        "content": "모든 사용자가 등록할 수 있습니다.",
-        "author_id": "USER001",
-        "author_name": "일반 사용자",
-    })
-
-    assert response.status_code == 200
-    assert response.json()["author_id"] == "USER001"
+    calls = [
+        admin_client.post("/api/feature-requests", json={"app_key": APP_KEY, "title": "새 글", "content": "내용"}),
+        admin_client.put(f"/api/feature-requests/{req.id}", json={"title": "고침", "content": "고침"}),
+        admin_client.put(f"/api/feature-requests/{req.id}/upvote"),
+        admin_client.put(f"/api/feature-requests/{req.id}/comment", json={"status": "Planned", "admin_comment": "답"}),
+    ]
+    for response in calls:
+        assert response.status_code == 410
+        assert "hitess.hd.com/board" in response.json()["detail"]
+    assert db_session.query(models.FeatureRequest).count() == 1
+    db_session.refresh(req)
+    assert req.title == "옛 글" and req.upvotes == 0 and not req.admin_comment
 
 
 def test_regular_user_cannot_create_notice(admin_client, db_session):
@@ -185,83 +166,25 @@ def test_editing_notice_reshows_after_acknowledge(admin_client, db_session):
     assert [item["id"] for item in reshown] == [notice_id]
 
 
-def test_upvote_is_deduplicated_per_user(admin_client, db_session):
-    """같은 사용자가 반복 추천해도 카운트는 한 번만 증가하고, 목록에 반영된다."""
-    _seed_app_space(db_session)
-    req = models.FeatureRequest(
-        app_key=APP_KEY,
-        title="추천 대상 글",
-        content="내용",
-        author_id="USER001",
-        author_name="작성자",
-    )
-    db_session.add(req)
-    db_session.commit()
-    req_id = req.id
-
-    first = admin_client.put(f"/api/feature-requests/{req_id}/upvote")
-    assert first.status_code == 200
-    assert first.json()["upvotes"] == 1
-
-    second = admin_client.put(f"/api/feature-requests/{req_id}/upvote")
-    assert second.status_code == 200
-    assert second.json()["upvotes"] == 1
-
-    listing = admin_client.get(f"/api/apps/{APP_KEY}/feature-requests").json()
-    assert listing[0]["upvoted_by_me"] is True
-
-
-def test_author_can_edit_and_delete_own_post(admin_client, db_session):
-    _seed_app_space(db_session)
-    db_session.add(models.User(
-        employee_id="USER001", name="일반 사용자", company="HHI",
-        is_active=True, is_admin=False,
-    ))
-    req = models.FeatureRequest(
-        app_key=APP_KEY, title="원본 글", content="원본 내용",
-        author_id="USER001", author_name="일반 사용자",
-    )
-    db_session.add(req)
-    db_session.commit()
-    req_id = req.id
-
-    app.dependency_overrides[require_auth] = lambda: "USER001"
-
-    edited = admin_client.put(f"/api/feature-requests/{req_id}", json={
-        "title": "수정된 글", "content": "수정된 내용",
-    })
-    assert edited.status_code == 200
-    assert edited.json()["title"] == "수정된 글"
-
-    deleted = admin_client.delete(f"/api/feature-requests/{req_id}")
-    assert deleted.status_code == 200
-
-
-def test_non_author_cannot_edit_or_delete_others_post(admin_client, db_session):
+def test_old_posts_stay_listed_and_deletable(admin_client, db_session):
+    """옛 글은 지우지 않는다 — 목록과 지우기(작성자, 관리자)는 그대로."""
     _seed_app_space(db_session)
     db_session.add_all([
-        models.User(employee_id="USER001", name="작성자", company="HHI",
-                    is_active=True, is_admin=False),
-        models.User(employee_id="USER002", name="타인", company="HHI",
-                    is_active=True, is_admin=False),
+        models.User(employee_id="USER001", name="작성자", company="HHI", is_active=True, is_admin=False),
+        models.User(employee_id="USER002", name="타인", company="HHI", is_active=True, is_admin=False),
     ])
-    req = models.FeatureRequest(
-        app_key=APP_KEY, title="남의 글", content="내용",
-        author_id="USER001", author_name="작성자",
-    )
+    req = models.FeatureRequest(app_key=APP_KEY, title="옛 글", content="내용", author_id="USER001", author_name="작성자")
     db_session.add(req)
     db_session.commit()
     req_id = req.id
 
+    listing = admin_client.get(f"/api/apps/{APP_KEY}/feature-requests").json()
+    assert [r["title"] for r in listing] == ["옛 글"]
+
     app.dependency_overrides[require_auth] = lambda: "USER002"
-
-    edit = admin_client.put(f"/api/feature-requests/{req_id}", json={
-        "title": "가로채기", "content": "침해",
-    })
-    assert edit.status_code == 403
-
-    delete = admin_client.delete(f"/api/feature-requests/{req_id}")
-    assert delete.status_code == 403
+    assert admin_client.delete(f"/api/feature-requests/{req_id}").status_code == 403
+    app.dependency_overrides[require_auth] = lambda: "USER001"
+    assert admin_client.delete(f"/api/feature-requests/{req_id}").status_code == 200
 
 
 # ==================== 관리자 App 커뮤니티(AppSpace) 관리 ====================

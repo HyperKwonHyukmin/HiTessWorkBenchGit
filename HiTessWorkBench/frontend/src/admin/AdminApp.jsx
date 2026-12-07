@@ -5,7 +5,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import {
-  BarChart3, ClipboardList, FolderSearch, History, Lightbulb, LineChart, LogOut, Megaphone,
+  BarChart3, FolderSearch, History, LineChart, LogOut, Megaphone,
   RefreshCw, Settings, ShieldAlert, ShieldX, SlidersHorizontal,
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
@@ -34,11 +34,8 @@ const AppSettings = lazy(() => import('../pages/Administration/AppSettings'));
 const AppCommunityManagement = lazy(() => import('../pages/Administration/AppCommunityManagement'));
 const ApiApps = lazy(() => import('../pages/Administration/ApiApps'));
 const UpdateHistory = lazy(() => import('../pages/Administration/UpdateHistory'));
-const DevelopmentHistory = lazy(() => import('../pages/Administration/DevelopmentHistory'));
-const AutomationCouncil = lazy(() => import('../pages/Administration/AutomationCouncil'));
 const AdminTabHub = lazy(() => import('../components/admin/AdminTabHub'));
 const NoticeBoard = lazy(() => import('../pages/Support/NoticeBoard'));
-const UserRequests = lazy(() => import('../pages/Support/UserRequests'));
 
 const ICONS = {
   'User Management': ShieldAlert,
@@ -47,10 +44,8 @@ const ICONS = {
   'Usage Reports': LineChart,
   'System Management': Settings,
   'App Settings': SlidersHorizontal,
-  History,
-  'Automation Council': ClipboardList,
+  'Update History': History,
   'Notice & Updates': Megaphone,
-  'User Requests': Lightbulb,
 };
 
 const PENDING_POLL_MS = 60 * 1000;
@@ -64,7 +59,6 @@ function renderPage(menu) {
     case 'Analysis Management': return <AnalysisManagement />;
     case 'All Projects': return <AllProjects />;
     case 'Usage Reports': return <UsageReports />;
-    case 'Automation Council': return <AutomationCouncil />;
     case 'System Management': return <SystemSettings />;
     case 'App Settings':
     case 'App Community':
@@ -82,15 +76,8 @@ function renderPage(menu) {
     case 'History':
     case 'Update History':
     case 'Development History':
-      return (
-        <AdminTabHub
-          group="History"
-          renderTab={(tab) => (tab === 'Development History' ? <DevelopmentHistory /> : <UpdateHistory />)}
-        />
-      );
+      return <UpdateHistory />;
     case 'Notice & Updates': return <NoticeBoard />;
-    case 'Feature Requests':
-    case 'User Requests': return <UserRequests />;
     default: return <UserManagement />;
   }
 }

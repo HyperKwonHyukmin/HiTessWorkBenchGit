@@ -91,7 +91,7 @@ DEFAULT_GUIDES = [
             "| 2D Plate Analyzer | 평판 좌굴 평가 | 2026 Q3 |\n"
             "| Pipe 구조 해석 | 배관 구조 FEM 해석 | 미정 |\n"
             "| Whole Ship Analysis | 전선 구조 해석 파이프라인 | 미정 |\n\n"
-            "> 요청 사항이나 버그 발견 시 **User Requests** 메뉴에서 자유롭게 의견을 남겨주세요."
+            "> 요청 사항이나 버그 발견 시 **Hi-TESS 게시판**(http://hitess.hd.com/board)에 자유롭게 의견을 남겨주세요."
         ),
         "author_id": "SYSTEM",
     },
@@ -143,7 +143,7 @@ DEFAULT_GUIDES = [
             "- My Projects — 내가 실행한 모든 해석 이력\n\n"
             "**[SUPPORT & COMMUNITY]**\n"
             "- Notice & Updates — 공지사항 및 릴리즈 이력\n"
-            "- User Requests — 기능 개선 요청·건의\n"
+            "- Hi-TESS 게시판(http://hitess.hd.com/board) — 기능 개선 요청과 건의\n"
             "- User Guide — 지금 보고 계신 이 가이드\n"
             "- Download Center — HiTess 관련 프로그램 다운로드\n\n"
             "**[ADMINISTRATION]** (관리자만 표시)\n"

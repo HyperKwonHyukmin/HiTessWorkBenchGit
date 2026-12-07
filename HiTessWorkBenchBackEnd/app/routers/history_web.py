@@ -9,7 +9,7 @@
   index.html       그리기만 한다
   data.events.js   사람이 쓰는 내용(시기·앱 등장·주요 변화) — 새 일이 생기면 여기에 한 줄
   data.auto.js     scripts/history_build.py 가 git 기록에서 뽑은 숫자(주간 작업량·버전) — 70 에서 실행 후 커밋
-WorkBench 앱 안에서는 Administration > Development History 가 이 페이지를 그대로 보여 준다.
+입구는 Hi-TESS 메인 페이지(hitess.hd.com/history → 여기)다. 앱 안의 Development History 메뉴는 2026-12-07 없앴다.
 
 ⚠ 파일은 read() 바이트로 보내고 Content-Length 를 약속하지 않는다(회사 DRM 이 감싼 파일의 크기 불일치 함정).
 """

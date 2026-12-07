@@ -1,7 +1,8 @@
 """구조해석 자동화 협의체 과제 현황 API(2026-11-25).
 
 부서별 자동화 수요(과제)와 그 진행 기록, 팀장과 실장님의 의견을 관리자 계정끼리 함께 보고 고친다.
-화면 = WorkBench 관리자 메뉴 'Automation Council' + 브라우저 주소 /council/ (페이지는 routers/admin_web.py 가 내준다).
+화면 = 브라우저 주소 /council/ (페이지는 routers/admin_web.py 가 내준다). 입구는 Hi-TESS 메인 페이지 연구실 전용 /lab/council 하나
+(2026-12-07 — WorkBench 앱과 관리자 웹 콘솔의 'Automation Council' 메뉴는 없앴다).
 계획 = docs/plans/2026-11-25-automation-council-tasks-plan.md
 
 권한: 모든 경로가 is_admin(require_admin). 과제와 기록의 생성, 수정, 삭제도 관리자라면 누구나(사용자 결정).

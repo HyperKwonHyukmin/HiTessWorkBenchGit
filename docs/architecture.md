@@ -53,7 +53,7 @@ React Router 대신 **NavigationContext** (`src/contexts/NavigationContext.jsx`)
 | `routers/auth.py` | `/api`, `/member` | 로그인, 회원가입, 사번+회사 기반 사용자 확인 (`/check_user`) |
 | `routers/users.py` | `/api/users` | 사용자 CRUD, 승인 |
 | `routers/analysis.py` | `/api/analysis` | 작업 제출, 상태 조회, 이력, 다운로드, xlsx 내보내기 |
-| `routers/support.py` | `/api` | 공지사항, 사용자 가이드, 기능 요청 |
+| `routers/support.py` | `/api` | 공지사항, 사용자 가이드, 기능 요청(2026-12-07 부터 읽기와 지우기만, 쓰기는 410 — 요청은 메인 페이지 게시판) |
 | `routers/system.py` | `/api/system` | CPU/메모리/DB 상태, 큐 현황 |
 | `routers/ai.py` | `/api/ai` | 채팅, 인덱싱, 문서 목록 |
 | `routers/davit.py` | `/api/davit` | Mast Post / Jib Rest 다빗 구조 계산 |
@@ -97,7 +97,6 @@ React Router 대신 **NavigationContext** (`src/contexts/NavigationContext.jsx`)
 | 메뉴 이름 | 컴포넌트 | 설명 |
 |-----------|----------|------|
 | `'Notice & Updates'` | `Support/NoticeBoard.jsx` | 공지사항 게시판 |
-| `'Feature Requests'` / `'User Requests'` | `Support/UserRequests.jsx` | 기능 요청 및 건의 |
 | `'User Guide'` | `Support/UserGuide.jsx` | 사용자 가이드 |
 | `'AI Lab Assistant'` / `'AI Assistant'` | `AI/AiAssistantHub.jsx` | RAG 기반 AI 채팅 |
 | `'Hi-Lab Insight'` | `AI/HiLabInsight.jsx` | AI 인사이트 페이지 |
@@ -107,4 +106,4 @@ React Router 대신 **NavigationContext** (`src/contexts/NavigationContext.jsx`)
 | `'Usage Reports'` | `Administration/UsageReports.jsx` | 관리자: 일/주/월 사용량 정형 리포트, Excel 내보내기 |
 | `'System Management'` | `Administration/SystemSettings.jsx` | 관리자: 시스템 모니터링 |
 | `'App Settings'` (탭 `'App Community'`, `'API Apps'`) | `Administration/AppSettings.jsx` 외 | 관리자: App별 서비스 상태, 점검 모드, 표시 정보. 탭 묶음은 `constants/adminMenus.js` `ADMIN_TAB_GROUPS` |
-| `'History'` (탭 `'Update History'`, `'Development History'`) | `Administration/UpdateHistory.jsx`, `DevelopmentHistory.jsx` | 관리자: 업데이트 이력, 개발 연대기 |
+| `'Update History'` (옛 이름 `'History'`, `'Development History'`) | `Administration/UpdateHistory.jsx` | 관리자: 업데이트 이력(개발 연대기는 2026-12-07 메인 페이지 `/history` 로) |

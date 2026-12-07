@@ -77,28 +77,6 @@ export const updateNotice = (noticeId, payload) =>
 export const deleteNotice = (noticeId) =>
   axios.delete(`${API_BASE_URL}/api/notices/${noticeId}`, { headers: getAuthHeaders() });
 
-// ==================== Feature Requests ====================
-
-/** 기능요청 목록 조회 */
-export const getFeatureRequests = () =>
-  axios.get(`${API_BASE_URL}/api/feature-requests`);
-
-/** 기능요청 생성 */
-export const createFeatureRequest = (payload) =>
-  axios.post(`${API_BASE_URL}/api/feature-requests`, payload, { headers: getAuthHeaders() });
-
-/** 기능요청 추천 */
-export const upvoteFeatureRequest = (reqId) =>
-  axios.put(`${API_BASE_URL}/api/feature-requests/${reqId}/upvote`, {}, { headers: getAuthHeaders() });
-
-/** 기능요청 관리자 답변 */
-export const commentFeatureRequest = (reqId, payload) =>
-  axios.put(`${API_BASE_URL}/api/feature-requests/${reqId}/comment`, payload, { headers: getAuthHeaders() });
-
-/** 기능요청 삭제 */
-export const deleteFeatureRequest = (reqId) =>
-  axios.delete(`${API_BASE_URL}/api/feature-requests/${reqId}`, { headers: getAuthHeaders() });
-
 // ==================== User Guides ====================
 
 /** 사용자 가이드 목록 조회 */
@@ -138,10 +116,6 @@ export const deleteAppSpace = (appKey) =>
 /** 특정 App의 공지 목록(비공개/예약 포함) + 확인 수 */
 export const getAppSpaceNotices = (appKey) =>
   axios.get(`${API_BASE_URL}/api/admin/app-spaces/${encodeURIComponent(appKey)}/notices`, { headers: getAuthHeaders() });
-
-/** 특정 App의 요청 게시글 전체 */
-export const getAppSpaceRequests = (appKey) =>
-  axios.get(`${API_BASE_URL}/api/admin/app-spaces/${encodeURIComponent(appKey)}/requests`, { headers: getAuthHeaders() });
 
 /** 진입 공지 확인(ack) 사용자 명단 리포트 */
 export const getNoticeReadReport = (noticeId) =>

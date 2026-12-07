@@ -57,20 +57,14 @@ def _notice_payload(
   return payload
 
 
-def _request_payload(
-    request_data: schemas.FeatureRequestCreate,
-    employee_id: str,
-    db: Session,
-) -> dict:
-  payload = request_data.model_dump()
-  user = db.query(models.User).filter(models.User.employee_id == employee_id).first()
-  payload["author_id"] = employee_id
-  payload["author_name"] = user.name if user else employee_id
-  if payload.get("app_key"):
-    app_space = _get_app_space(payload["app_key"], db)
-    if not app_space.board_enabled:
-      raise HTTPException(status_code=404, detail="이 App의 요청 게시판이 비활성화되어 있습니다.")
-  return payload
+# 요청 창구는 Hi-TESS 메인 페이지 게시판 하나다(2026-12-07 사용자 결정). WorkBench 의 기능 요청(User Requests, App 게시판)은
+# 새 글, 고치기, 추천, 답변을 받지 않는다. 옛 exe 가 보내도 이 문구가 화면에 그대로 뜬다(App 소식 허브가 detail 을 토스트로 보임).
+# 옛 글은 지우지 않는다 — 목록(GET)과 지우기(DELETE)는 그대로 둔다.
+BOARD_MOVED_DETAIL = "요청과 의견은 Hi-TESS 게시판(http://hitess.hd.com/board)에 남겨 주세요. WorkBench 의 게시판은 닫았습니다."
+
+
+def _board_moved() -> HTTPException:
+  return HTTPException(status_code=410, detail=BOARD_MOVED_DETAIL)
 
 
 def _hydrate_notice_authors(notices: list[models.Notice], db: Session) -> list[models.Notice]:
@@ -312,84 +306,25 @@ def get_app_feature_requests(
   return requests
 
 
-@router.post("/feature-requests", response_model=schemas.FeatureRequestResponse)
-def create_feature_request(
-    req: schemas.FeatureRequestCreate,
-    db: Session = Depends(database.get_db),
-    current_user: str = Depends(require_auth),
-):
-  return create_record(db, models.FeatureRequest(**_request_payload(req, current_user, db)))
+# 아래 넷은 옛 exe 를 위해 경로만 남긴다(404 면 화면이 '찾을 수 없음'으로 보여 어디로 가야 하는지 모른다).
+@router.post("/feature-requests")
+def create_feature_request(current_user: str = Depends(require_auth)):
+  raise _board_moved()
 
 
-@router.put("/feature-requests/{req_id}", response_model=schemas.FeatureRequestResponse)
-def update_feature_request(
-    req_id: int,
-    payload: schemas.FeatureRequestUpdate,
-    db: Session = Depends(database.get_db),
-    current_user: str = Depends(require_auth),
-):
-  req = get_or_404(db, models.FeatureRequest, req_id, _FEATURE_NOT_FOUND)
-  # 작성자 본인 또는 관리자만 수정할 수 있다.
-  if req.author_id != current_user and not _is_admin_employee(current_user, db):
-    raise HTTPException(status_code=403, detail="본인이 작성한 게시글만 수정할 수 있습니다.")
-  req.title = payload.title
-  req.content = payload.content
-  db.commit()
-  db.refresh(req)
-  return req
+@router.put("/feature-requests/{req_id}")
+def update_feature_request(req_id: int, current_user: str = Depends(require_auth)):
+  raise _board_moved()
 
 
 @router.put("/feature-requests/{req_id}/upvote")
-def upvote_feature_request(
-    req_id: int,
-    db: Session = Depends(database.get_db),
-    current_user: str = Depends(require_auth),
-):
-  req = get_or_404(db, models.FeatureRequest, req_id, _FEATURE_NOT_FOUND)
-  existing = (
-      db.query(models.FeatureRequestUpvote)
-      .filter(
-          models.FeatureRequestUpvote.request_id == req_id,
-          models.FeatureRequestUpvote.employee_id == current_user,
-      )
-      .first()
-  )
-  # 이미 추천한 사용자는 카운트를 다시 올리지 않고 멱등하게 현재 값을 반환한다.
-  if not existing:
-    db.add(models.FeatureRequestUpvote(request_id=req_id, employee_id=current_user))
-    req.upvotes += 1
-    db.commit()
-    db.refresh(req)
-  return {"upvotes": req.upvotes, "upvoted": True}
+def upvote_feature_request(req_id: int, current_user: str = Depends(require_auth)):
+  raise _board_moved()
 
 
 @router.put("/feature-requests/{req_id}/comment")
-def comment_feature_request(
-    req_id: int,
-    comment_data: schemas.FeatureRequestComment,
-    request: Request,
-    db: Session = Depends(database.get_db),
-    current_admin: str = Depends(require_admin),
-):
-  req = get_or_404(db, models.FeatureRequest, req_id, _FEATURE_NOT_FOUND)
-  req.status = comment_data.status
-  req.admin_comment = comment_data.admin_comment
-  req.comments_count = 1 if comment_data.admin_comment else 0
-  db.commit()
-  db.refresh(req)
-  log_activity(
-      db,
-      "REQUEST_STATUS_CHANGE",
-      employee_id=current_admin,
-      action_detail={
-          "request_id": req_id,
-          "status": req.status,
-          "has_admin_comment": bool(req.admin_comment),
-      },
-      status="success",
-      ip_address=request.client.host if request.client else None,
-  )
-  return req
+def comment_feature_request(req_id: int, current_admin: str = Depends(require_admin)):
+  raise _board_moved()
 
 
 @router.delete("/feature-requests/{req_id}")

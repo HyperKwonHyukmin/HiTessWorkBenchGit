@@ -1,7 +1,8 @@
 /// <summary>
 /// 구조해석 자동화 협의체 과제 현황 — 부서가 요청한 자동화 과제와 그 항목(할 일), 일정, 팀장과 실장님 의견.
 /// 관리자(is_admin)만 본다. 과제, 항목, 기록의 생성, 수정, 삭제도 관리자 누구나(사용자 결정 2026-11-25).
-/// 같은 화면을 WorkBench 관리자 메뉴 'Automation Council' 과 브라우저 주소 /council/ (src/council/CouncilApp.jsx)에서 쓴다.
+/// 브라우저 주소 /council/ (src/council/CouncilApp.jsx)에서 쓴다. 입구는 Hi-TESS 메인 페이지 연구실 전용(/lab/council) 하나다
+/// (2026-12-07 사용자 결정 — WorkBench 앱과 관리자 웹 콘솔의 'Automation Council' 메뉴는 없앴다).
 /// 보기 셋: 과제(목록 + 한 장의 상세), 보드(항목 카드를 예정, 진행, 완료로), 타임라인. Team Planner(E:\Apps\team-planner)를 옮긴 것이다.
 /// 계획 docs/plans/2026-11-25-automation-council-tasks-plan.md
 /// </summary>

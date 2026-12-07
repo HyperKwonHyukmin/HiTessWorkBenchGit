@@ -15,7 +15,6 @@ import {
   ChevronRight,
   ShieldAlert,
   History,
-  ClipboardList,
 } from 'lucide-react';
 import { findCatalogueAppByMenu } from '../../contexts/DashboardContext';
 import { adminTabGroupOf } from '../../constants/adminMenus';
@@ -65,10 +64,10 @@ function Sidebar({ isCollapsed, toggleSidebar, isAdmin, currentMenu, onNavigate,
           { icon: FolderSearch, label: "All Projects" },
           { icon: Settings, label: "System Management" },
           { icon: LineChart, label: "Usage Reports" },
-          // App Community·API Apps 는 App Settings 탭, Update·Development History 는 History 탭(constants/adminMenus.js).
+          // App Community·API Apps 는 App Settings 탭(constants/adminMenus.js).
+          // 협의체와 개발 연대기는 Hi-TESS 메인 페이지로 옮겼다(2026-12-07, /lab/council, /history).
           { icon: SlidersHorizontal, label: "App Settings" },
-          { icon: History, label: "History" },
-          { icon: ClipboardList, label: "Automation Council" },
+          { icon: History, label: "Update History" },
         ]
       });
     }

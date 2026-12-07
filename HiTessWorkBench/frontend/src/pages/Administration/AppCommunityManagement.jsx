@@ -1,11 +1,12 @@
 /// <summary>
 /// 관리자 전용 App 커뮤니티(AppSpace) 관리 페이지.
-/// 앱별 공지/게시판 기능 on-off, 활성화, 공지/게시글 현황 및 진입공지 확인 리포트를 제공합니다.
-/// (공지·게시글 '작성'은 각 앱 내부의 App 소식 허브에서 수행하며, 여기서는 관리/감독/정리에 집중합니다.)
+/// 앱별 공지 기능 on-off, 활성화, 공지 현황 및 진입공지 확인 리포트를 제공합니다.
+/// (공지 '작성'은 각 앱 내부의 App 소식 허브에서 수행하며, 여기서는 관리/감독/정리에 집중합니다.)
+/// App 게시판(기능 요청)은 2026-12-07 없앴다 — 요청과 의견은 Hi-TESS 메인 페이지 게시판 하나로 받는다.
 /// </summary>
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  MessagesSquare, Plus, Trash2, Megaphone, MessageSquare, Users2,
+  MessagesSquare, Plus, Trash2, Megaphone, Users2,
   RefreshCw, Bell, BellOff, ClipboardCheck, Pin, EyeOff, CalendarClock,
   CheckCircle2, XCircle, Power, PowerOff, X, Inbox, Search,
 } from 'lucide-react';
@@ -15,7 +16,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../contexts/ToastContext';
 import {
   getAppSpaces, createAppSpace, updateAppSpace, deleteAppSpace,
-  getAppSpaceNotices, getAppSpaceRequests, getNoticeReadReport, deleteNotice, deleteFeatureRequest,
+  getAppSpaceNotices, getNoticeReadReport, deleteNotice,
 } from '../../api/admin';
 
 // 켜짐/꺼짐 토글 pill 버튼.
@@ -47,9 +48,7 @@ export default function AppCommunityManagement() {
 
   // 선택된 App 상세
   const [notices, setNotices] = useState([]);
-  const [requests, setRequests] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailTab, setDetailTab] = useState('notices');
 
   // 생성 폼
   const [showCreate, setShowCreate] = useState(false);
@@ -59,7 +58,6 @@ export default function AppCommunityManagement() {
   // 확인 다이얼로그 / 모달 대상
   const [deleteAppTarget, setDeleteAppTarget] = useState(null);
   const [deleteNoticeTarget, setDeleteNoticeTarget] = useState(null);
-  const [deleteRequestTarget, setDeleteRequestTarget] = useState(null);
   const [readReport, setReadReport] = useState(null);
   const [readReportLoading, setReadReportLoading] = useState(false);
 
@@ -80,19 +78,14 @@ export default function AppCommunityManagement() {
   useEffect(() => { fetchSpaces(); }, [fetchSpaces]);
 
   const fetchDetail = useCallback(async (appKey) => {
-    if (!appKey) { setNotices([]); setRequests([]); return; }
+    if (!appKey) { setNotices([]); return; }
     setDetailLoading(true);
     try {
-      const [nRes, rRes] = await Promise.all([
-        getAppSpaceNotices(appKey),
-        getAppSpaceRequests(appKey),
-      ]);
+      const nRes = await getAppSpaceNotices(appKey);
       setNotices(nRes.data || []);
-      setRequests(rRes.data || []);
     } catch {
       showToast('App 상세 정보를 불러오지 못했습니다.', 'error');
       setNotices([]);
-      setRequests([]);
     } finally {
       setDetailLoading(false);
     }
@@ -119,7 +112,6 @@ export default function AppCommunityManagement() {
     apps: spaces.length,
     active: spaces.filter(s => s.is_active).length,
     notices: spaces.reduce((sum, s) => sum + (s.notice_count || 0), 0),
-    requests: spaces.reduce((sum, s) => sum + (s.request_count || 0), 0),
   }), [spaces]);
 
   const handleToggle = async (space, field) => {
@@ -183,19 +175,6 @@ export default function AppCommunityManagement() {
     }
   };
 
-  const confirmDeleteRequest = async () => {
-    const target = deleteRequestTarget;
-    setDeleteRequestTarget(null);
-    if (!target) return;
-    try {
-      await deleteFeatureRequest(target.id);
-      showToast('게시글을 삭제했습니다.', 'success');
-      await Promise.all([fetchDetail(selectedKey), fetchSpaces()]);
-    } catch {
-      showToast('게시글 삭제에 실패했습니다.', 'error');
-    }
-  };
-
   const openReadReport = async (notice) => {
     setReadReport({ notice, data: null });
     setReadReportLoading(true);
@@ -214,7 +193,6 @@ export default function AppCommunityManagement() {
     { label: '총 App', value: totals.apps, icon: MessagesSquare, color: 'blue' },
     { label: '활성 App', value: totals.active, icon: Power, color: 'emerald' },
     { label: '총 공지', value: totals.notices, icon: Megaphone, color: 'cyan' },
-    { label: '총 게시글', value: totals.requests, icon: MessageSquare, color: 'violet' },
   ];
 
   return (
@@ -222,7 +200,7 @@ export default function AppCommunityManagement() {
       <PageHeader
         title="App Community 관리"
         icon={MessagesSquare}
-        subtitle="앱별 공지·게시판 기능을 켜고 끄고, 공지/게시글 현황과 진입공지 확인 현황을 관리합니다."
+        subtitle="앱별 공지 기능을 켜고 끄고, 공지 현황과 진입공지 확인 현황을 관리합니다. 요청과 의견은 Hi-TESS 게시판에서 받습니다."
         accentColor="violet"
         actions={
           <button
@@ -342,9 +320,6 @@ export default function AppCommunityManagement() {
                     <TogglePill on={space.notice_enabled} disabled={busy}
                       onClick={() => handleToggle(space, 'notice_enabled')}
                       iconOn={Bell} iconOff={BellOff} label="공지" />
-                    <TogglePill on={space.board_enabled} disabled={busy}
-                      onClick={() => handleToggle(space, 'board_enabled')}
-                      iconOn={MessageSquare} iconOff={MessageSquare} label="게시판" />
                     <TogglePill on={space.is_active} disabled={busy}
                       onClick={() => handleToggle(space, 'is_active')}
                       iconOn={Power} iconOff={PowerOff} label="활성" />
@@ -352,7 +327,6 @@ export default function AppCommunityManagement() {
 
                   <div className="flex items-center gap-3 mt-3 text-[11px] text-slate-500">
                     <span className="inline-flex items-center gap-1"><Megaphone size={12} /> 공지 {space.notice_count}</span>
-                    <span className="inline-flex items-center gap-1"><MessageSquare size={12} /> 게시글 {space.request_count}</span>
                   </div>
                 </div>
               );
@@ -379,40 +353,22 @@ export default function AppCommunityManagement() {
                 )}
               </div>
 
-              {/* 탭 */}
-              <div className="flex gap-1 border-b border-slate-100 mb-4">
-                <button
-                  onClick={() => setDetailTab('notices')}
-                  className={`px-4 py-2 text-sm font-bold border-b-2 -mb-px transition-colors cursor-pointer ${
-                    detailTab === 'notices' ? 'border-teal-500 text-teal-600' : 'border-transparent text-slate-400 hover:text-slate-600'
-                  }`}
-                >
-                  <Megaphone size={14} className="inline mr-1.5" />공지 ({notices.length})
-                </button>
-                <button
-                  onClick={() => setDetailTab('requests')}
-                  className={`px-4 py-2 text-sm font-bold border-b-2 -mb-px transition-colors cursor-pointer ${
-                    detailTab === 'requests' ? 'border-teal-500 text-teal-600' : 'border-transparent text-slate-400 hover:text-slate-600'
-                  }`}
-                >
-                  <MessageSquare size={14} className="inline mr-1.5" />게시글 ({requests.length})
-                </button>
-              </div>
+              <h4 className="flex items-center gap-1.5 border-b border-slate-100 pb-2 mb-4 text-sm font-bold text-teal-600">
+                <Megaphone size={14} />공지 ({notices.length})
+              </h4>
 
               {detailLoading ? (
                 <div className="text-center py-16 text-slate-400"><RefreshCw size={18} className="inline animate-spin mr-2" />불러오는 중...</div>
-              ) : detailTab === 'notices' ? (
+              ) : (
                 <NoticesTab
                   notices={notices}
                   onDelete={setDeleteNoticeTarget}
                   onReadReport={openReadReport}
                 />
-              ) : (
-                <RequestsTab requests={requests} onDelete={setDeleteRequestTarget} />
               )}
 
               <p className="mt-5 pt-3 border-t border-slate-100 text-[11px] text-slate-400">
-                공지·게시글 <span className="font-bold">작성/수정</span>은 각 앱의 'App 소식' 화면에서 수행합니다. 이 페이지는 기능 on-off와 관리·정리·확인 현황 용도입니다.
+                공지 <span className="font-bold">작성/수정</span>은 각 앱의 'App 소식' 화면에서 수행합니다. 이 페이지는 기능 on-off와 관리·정리·확인 현황 용도입니다.
               </p>
             </>
           )}
@@ -435,7 +391,7 @@ export default function AppCommunityManagement() {
         onConfirm={confirmDeleteApp}
         title="App 커뮤니티 삭제"
         message={deleteAppTarget
-          ? `'${deleteAppTarget.display_name}' 커뮤니티 공간을 삭제합니다. 기존 공지 ${deleteAppTarget.notice_count}개·게시글 ${deleteAppTarget.request_count}개는 남지만 이 앱에서 접근할 수 없게 됩니다.`
+          ? `'${deleteAppTarget.display_name}' 커뮤니티 공간을 삭제합니다. 기존 공지 ${deleteAppTarget.notice_count}개는 남지만 이 앱에서 접근할 수 없게 됩니다.`
           : ''}
         confirmLabel="삭제"
         variant="danger"
@@ -446,15 +402,6 @@ export default function AppCommunityManagement() {
         onConfirm={confirmDeleteNotice}
         title="공지 삭제"
         message={deleteNoticeTarget ? `'${deleteNoticeTarget.title}' 공지를 삭제합니다.` : ''}
-        confirmLabel="삭제"
-        variant="danger"
-      />
-      <ConfirmDialog
-        isOpen={!!deleteRequestTarget}
-        onCancel={() => setDeleteRequestTarget(null)}
-        onConfirm={confirmDeleteRequest}
-        title="게시글 삭제"
-        message={deleteRequestTarget ? `'${deleteRequestTarget.title}' 게시글을 삭제합니다.` : ''}
         confirmLabel="삭제"
         variant="danger"
       />
@@ -505,44 +452,6 @@ function NoticesTab({ notices, onDelete, onReadReport }) {
             onClick={() => onDelete(n)}
             className="shrink-0 text-slate-300 hover:text-red-500 transition-colors cursor-pointer p-1"
             title="공지 삭제"
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function RequestsTab({ requests, onDelete }) {
-  if (requests.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-14 text-slate-400">
-        <MessageSquare size={26} className="mb-2 text-slate-300" />
-        <p className="text-sm font-bold">등록된 게시글이 없습니다.</p>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-2">
-      {requests.map(r => (
-        <div key={r.id} className="flex items-start gap-3 p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-slate-800 truncate">{r.title}</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500">{r.status}</span>
-            </div>
-            <div className="flex items-center gap-3 mt-1 text-[11px] text-slate-400">
-              <span className="inline-flex items-center gap-0.5">▲ {r.upvotes}</span>
-              {r.author_name && <span>{r.author_name}</span>}
-              {r.created_at && <span>{new Date(r.created_at).toLocaleDateString('ko-KR')}</span>}
-              {r.admin_comment && <span className="inline-flex items-center gap-0.5 text-emerald-500"><CheckCircle2 size={11} />답변완료</span>}
-            </div>
-          </div>
-          <button
-            onClick={() => onDelete(r)}
-            className="shrink-0 text-slate-300 hover:text-red-500 transition-colors cursor-pointer p-1"
-            title="게시글 삭제"
           >
             <Trash2 size={15} />
           </button>

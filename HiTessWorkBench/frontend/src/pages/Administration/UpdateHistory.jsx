@@ -17,8 +17,8 @@ import {
 } from '../../utils/updateHistory';
 
 const SEEN_KEY = 'wb_admin_updates_seen';
-// History 메뉴의 첫 탭이라 'History' 로 들어와도 이 화면이다(constants/adminMenus.js).
-const MENUS = new Set(['Update History', 'History']);
+// 옛 메뉴 이름 History, Development History 로 들어와도 이 화면이다(constants/adminMenus.js LEGACY_ADMIN_MENUS).
+const MENUS = new Set(['Update History', 'History', 'Development History']);
 
 /** 기간 단추 — 건수가 0 이면 눌러도 빈 화면이라 막는다(지금 고른 것은 풀 수 있게 둔다). */
 function PeriodButton({ label, count, active, onClick }) {

@@ -7,20 +7,21 @@ export const CONSOLE_SECTIONS = [
     category: '관리',
     items: [
       'User Management', 'Analysis Management', 'All Projects', 'Usage Reports',
-      'System Management', 'App Settings', 'History', 'Automation Council',
+      'System Management', 'App Settings', 'Update History',
     ],
   },
-  { category: '소통', items: ['Notice & Updates', 'User Requests'] },
+  // 요청과 의견은 Hi-TESS 메인 페이지 게시판에서 받는다(2026-12-07, User Requests 없앰).
+  { category: '소통', items: ['Notice & Updates'] },
 ];
 
-const SUPPORT_MENUS = new Set(['Notice & Updates', 'User Requests', 'Feature Requests']);
+const SUPPORT_MENUS = new Set(['Notice & Updates']);
 
 export const DEFAULT_CONSOLE_MENU = 'User Management';
 export const LAST_MENU_KEY = 'admin_console_last_menu';
 export const WINDOWS_LOGIN_OK_KEY = 'admin_console_windows_ok';
 export const LOGGED_OUT_KEY = 'admin_console_logged_out';
 
-/** 콘솔에서 열 수 있는 메뉴인가(관리자 메뉴 + 공지·기능 요청). */
+/** 콘솔에서 열 수 있는 메뉴인가(관리자 메뉴 + 공지). */
 export const isConsoleMenu = (menu) => typeof menu === 'string' && (ADMIN_MENUS.has(menu) || SUPPORT_MENUS.has(menu));
 
 /**
@@ -37,8 +38,8 @@ export function resolveStartMenu(search, savedMenu) {
   return DEFAULT_CONSOLE_MENU;
 }
 
-/** 사이드바에서 지금 강조할 칸 — 탭 메뉴(App Community 등)는 그룹 칸을 강조한다. */
-export const activeConsoleItem = (menu) => (menu === 'Feature Requests' ? 'User Requests' : adminTabGroupOf(menu));
+/** 사이드바에서 지금 강조할 칸 — 탭 메뉴(App Community 등)는 그룹 칸, 옛 이름(History 등)은 지금 메뉴를 강조한다. */
+export const activeConsoleItem = (menu) => adminTabGroupOf(menu);
 
 /** 브라우저 탭 제목 — 가입 대기가 있으면 앞에 숫자를 붙여 탭만 봐도 알게 한다. */
 export function consoleTitle(menu, pending) {
