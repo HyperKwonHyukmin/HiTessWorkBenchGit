@@ -156,7 +156,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 - 🚫 **`Darkmode.js/` 는 영구히 커밋하지 않는다**(자체 `.git` 을 가진 외부 클론 → gitlink 로 깨짐).
 - 포트 9091, DB MySQL `localhost:3306/hitessworkbench`(접속 정보 `app/database.py`).
 - ⚠ **배포 exe 는 Electron 26**(루트 `node_modules/electron`), 개발 모드는 40. 화면, 웹 기능 확인은 exe 기준.
-- ⚠ **InHouse 규칙**: 엔진 코드는 `C:\Coding\WorkBenchSubModule\<Program>\` 에서 고쳐도, 백엔드가 실행하는 최종본은 `HiTessWorkBenchBackEnd/InHouseProgram/<Program>/` 에 복사해야 한다(git 미추적, 145 수동 교체). 보고에는 '`git pull` 만으로 끝나는지 / 수동 교체 파일 + 재시작' 을 늘 구분해 적는다.
+- ⚠ **InHouse 규칙**: 엔진 코드는 `C:\Coding\WorkBenchSubModule\<Program>\` 에서 고쳐도, 백엔드가 실행하는 최종본은 `HiTessWorkBenchBackEnd/InHouseProgram/<Program>/` 에 복사해야 한다(git 미추적, 145 수동 교체). 보고에는 '`git pull` 만으로 끝나는지 / 수동 교체 파일 + 재시작' 을 늘 구분해 적는다. 🚫 git worktree 에 InHouseProgram 을 junction 으로 걸지 말 것 — `git worktree remove --force` 가 원본을 지운다(2026-12-07 사고, 섀도 복사본으로 복구, `docs/platform/settings-and-deploy.md`).
 - **배포 절차는 `/deploy` 스킬**. Studio "배포해" = 70 로컬 `StudioProgram\` 에만, 145 공개 = `/studio-release`(릴리스 표 `app/studio_release.json`, 반영 = 커밋, 푸시 후 145 ⟳ Update). 70 은 `.env STUDIO_CHANNEL=dev`(145 에는 넣지 말 것).
 - ⚠ 회사 DRM 이 C: 에 쓴 zip, xlsx, PDF 를 +4096B 로 감싼다. 백엔드는 파일 크기를 stat 이 아니라 `read()` 한 바이트 기준으로 서빙한다(`FileResponse` 금지 — `ERR_CONTENT_LENGTH_MISMATCH`).
 

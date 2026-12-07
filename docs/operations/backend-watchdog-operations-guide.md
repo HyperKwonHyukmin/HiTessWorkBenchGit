@@ -9,6 +9,7 @@
 > - L2 의 Manager 판정은 이름(server_manager.py)만이 아니라 **이 백엔드 폴더의** server_manager.py 인지까지 본다. 145 에는 LogBook 관리 프로그램도 같은 이름이라, 예전에는 WorkBench Manager 가 죽어도 LogBook 것을 보고 '살아 있음'으로 판정했다.
 > - Manager 는 `logs/control/status.json`(3초마다)을 쓰고 `logs/control/req-*.json` 요청(Update, 재시작, 끄기, 켜기, 창 보이기)을 받는다. Manager 로그는 `logs/manager/`, 숨김 모드의 오류는 `logs/manager/stderr.log`.
 > - Update 에서 git pull 이 실패하면 서버를 옛 코드로 다시 켠다(예전에는 꺼진 채 남았다).
+> - ⚠ 145 에서 `HiTESS_Server.bat` 을 직접 고치지 않는다. 2026-12-07 이 파일 끝에 `%*` 를 더한 커밋(`a722595`)을 145 가 받을 때, 145 쪽 로컬 수정 때문에 git pull 이 "local changes would be overwritten" 으로 멈췄다. 145 전용 설정이 필요하면 `.env` 에 둔다.
 
 ## 1. 전체 구조
 
