@@ -2,6 +2,14 @@
   "_comment": "관리자 '업데이트 이력'(Administration > Update History)의 내용. 2026년 10월부터 기록. 새 항목은 items 맨 앞에. 큰 범주로 쓴다: 항목 하나 = 주간 보고 한 줄 수준의 기능·문제 영역, 작은 수정·기본값·문구는 관련 항목의 points 에 합친다. 같은 기능이 나중에 보강되면 처음 항목의 points 에 (버전)과 함께 더한다. kind = 기능|개선|수정|정리|운영. version = 처음 실린 릴리스. requester = 그 기능을 요청한 사람 '이름 직급'(있을 때만, 예: 김도현 선임). 화면 문구에 em dash 를 쓰지 않는다. 고치면 백엔드 재시작 없이 다음 조회부터 반영된다(145 는 Server Manager Update 로 git pull). page = 사용자 안내 페이지(UpdateWeb/updates.json 의 안내 id, /updates/<id>)가 있으면 그 id — 화면에 '사용자 안내 페이지' 단추가 생긴다. Studio 항목은 studio = viewer id(studio_release.json 의 키), version = 그 Studio 버전으로 적고 /studio-release 로 145 에 공개할 때 쓴다(70 로컬 빌드마다 쓰지 않는다). 공개한 버전 사이에 바뀐 것을 한 항목으로 묶는다.",
   "items": [
     {
+      "date": "2026-12-07",
+      "version": "1.8.3",
+      "kind": "수정",
+      "page": "2026-12-07-truss-sustained-panel-allow",
+      "title": "Truss Structural Assessment 하중분산판 Sustained 허용하중 오류 수정",
+      "summary": "Sustained 케이스(SUBCASE 1)의 하중분산판 판정에 Temporary 허용하중(363, 406, 491 kN)이 쓰이던 것을 Sustained 허용하중(207, 232, 280 kN)으로 고쳤습니다. 판넬 종류 선정도 같은 기준으로 바뀝니다. 해석 엔진만 바뀌었고 이미 해석한 결과는 다시 해석해야 바뀝니다."
+    },
+    {
       "date": "2026-11-27",
       "version": "0.1.20",
       "studio": "model-studio",
