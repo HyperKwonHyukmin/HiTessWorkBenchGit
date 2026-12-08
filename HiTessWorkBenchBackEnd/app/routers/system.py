@@ -340,6 +340,22 @@ def get_local_status(request: Request):
   }
 
 
+@router.get("/system/usage-summary")
+def get_usage_summary(request: Request, days: int = 90, db: Session = Depends(database.get_db)):
+  """Hi-TESS 통합 사용 통계(LogBook 저장소 계획 84)가 모아 가는 WorkBench 사용 합계. local-status 처럼 이 PC 에서만.
+
+  사번, 이름, IP, 호스트 이름, 프로젝트는 내보내지 않는다. 계산은 services/usage_summary_service.py.
+  """
+  host = request.client.host if request.client else ""
+  if host not in _LOCAL_HOSTS:
+    raise HTTPException(status_code=403, detail="이 PC 에서만 볼 수 있습니다.")
+  if not 1 <= days <= 400:
+    raise HTTPException(status_code=422, detail="days 는 1~400 입니다.")
+  from ..services.usage_summary_service import summary
+
+  return summary(db, days)
+
+
 @router.get("/system/jobs/active")
 def get_active_jobs(db: Session = Depends(database.get_db), _admin: str = Depends(require_admin)):
   """현재 실행 중(Running)이거나 큐 대기 중(Pending)인 해석 작업 상세 목록을 반환합니다(관리자 전용).
