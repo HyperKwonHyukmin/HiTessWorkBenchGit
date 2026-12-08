@@ -108,6 +108,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | 러그 판정 안전율(기본 1.67, 범위 1~5, 전단 ÷√3, 지압 ×1.5) | 백엔드 `drawing_to_analysis_service.lug_criteria` | 프론트 `utils/lugCriteria.js`(화면 안내) | 양쪽 시험 |
 | 권상 부모 App 이름 | 백엔드 `services/lifting_programs.py` `LIFTING_PARENT_PROGRAMS` | `usage_rollup.ROLLUP_PARENTS` | `test_truss_module_lifting.py` |
 | 서버 관리 프로그램 단일 실행과 제어(`serverguard/control.py`, `singleton.py`) | LogBook `backend/serverguard/` 와 짝(바이트까지 같음) | WorkBench `HiTessWorkBenchBackEnd/serverguard/` | 없음 |
+| LogBook 보내기 공개 단계와 자동 로그인 다음 화면(`owner_only`, `inbox`/`archive`) | LogBook `access.py`, `routers/integration.py` `SSO_NEXT_PATHS` | WorkBench `services/admin_projects.py` `OWNER_ONLY_ACCESS`, `routers/logbook_link.py` `VALID_NEXT` (계약: 묶음 시작 응답이 `access` 를 돌려줘야 보냄, 아니면 409) | WB 시험만 |
 
 ## 이 파일에 쓰는 것 (2026-11-19 정리)
 
