@@ -1,5 +1,22 @@
 @import "tailwindcss";
 
+/* 누를 수 있는 것은 손가락 커서로 통일(2026-12-08 사용자 지시).
+   Tailwind 4 는 button 의 기본 커서를 default 로 바꿨다 — 단추마다 cursor-pointer 를 붙이지 않아도 되게 기본값을 되돌린다.
+   base 층이라 cursor-wait, cursor-not-allowed 같은 유틸리티 클래스가 있으면 그쪽이 이긴다. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
 @font-face {
   font-family: 'Inter';
   font-style: normal;

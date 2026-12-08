@@ -184,6 +184,9 @@ def test_history_item_key_set_remains_unchanged(admin_client, db_session):
         # (status/expires_at/days_left/연장 잔여). 프런트 배지·연장 다이얼로그가 소비한다.
         # 키 추가는 가산적 변경이라 기존 소비자는 영향 없음 — 의도된 계약 확장이다.
         "retention",
+        # LogBook 82 — 목록 API(get_analysis_history)만 붙이는 'LogBook 보관됨' 시각(보낸 적 없으면 None).
+        # My Projects 의 표시와 'LogBook 보관함 열기' 버튼이 쓴다. 가산적 변경.
+        "logbook_sent_at",
     }
 
 

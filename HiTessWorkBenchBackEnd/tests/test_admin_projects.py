@@ -170,8 +170,9 @@ def test_files_ignores_paths_outside_user_connection(switchable_client, db_sessi
 
 class FakeLogbook:
     def __init__(self, drm_paths=(), finish_status=200, begin_status=201, blocked=None, sender="ADMIN001",
-                 begin_detail="sender_not_admin"):
+                 begin_detail="sender_not_admin", echo_access=False):
         self.calls = []
+        self.echo_access = echo_access   # LogBook 82 를 아는 LogBook 은 begin 응답에 access 를 돌려준다
         self.sender = sender
         self.begin_detail = begin_detail
         self.chunks: dict[str, bytes] = {}
@@ -191,7 +192,10 @@ class FakeLogbook:
             if self.begin_status != 201:
                 return httpx.Response(self.begin_status, json={"detail": self.begin_detail})
             self.begin_body = json.loads(request.content)
-            return httpx.Response(201, json={"key": "20261013-1-abcd", "state": "uploading"})
+            body = {"key": "20261013-1-abcd", "state": "uploading"}
+            if self.echo_access:
+                body["access"] = self.begin_body.get("access", "normal")
+            return httpx.Response(201, json=body)
         if request.method == "PUT" and url.path.endswith("/chunk"):
             path = q["path"]
             if path in self.drm_paths:
@@ -689,3 +693,55 @@ def test_owner_send_old_logbook_message(switchable_client, db_session, user_conn
     r = switchable_client.post(f"/api/analysis/{a.id}/logbook", json={"paths": _my_paths(switchable_client, a.id)})
     assert r.status_code == 502 and "아직 이 기능" in r.json()["detail"]
     assert db_session.query(models.LogbookExport).one().state == "failed"
+
+
+# ── LogBook 82 '나만 보기' ─────────────────────────────────────────────────────
+
+def test_owner_only_sent_when_logbook_supports_it(switchable_client, db_session, user_conn, enabled, fake_lb):
+    fake = fake_lb(sender="EMP001", echo_access=True)
+    a = _gmu(db_session, user_conn)
+    switchable_client.as_user()
+    r = switchable_client.post(f"/api/analysis/{a.id}/logbook",
+                               json={"paths": _my_paths(switchable_client, a.id), "owner_only": True})
+    assert r.status_code == 200, r.text
+    assert fake.begin_body["access"] == "owner_only" and r.json()["access"] == "owner_only"
+    assert fake.chunks and not fake.cancelled
+
+
+def test_owner_only_old_logbook_sends_nothing(switchable_client, db_session, user_conn, enabled, fake_lb):
+    """82 를 모르는 LogBook 은 access 를 돌려주지 않는다 — 파일을 하나도 올리지 않고 묶음을 지운다(조용한 공개 방지)."""
+    fake = fake_lb(sender="EMP001", echo_access=False)
+    a = _gmu(db_session, user_conn)
+    switchable_client.as_user()
+    r = switchable_client.post(f"/api/analysis/{a.id}/logbook",
+                               json={"paths": _my_paths(switchable_client, a.id), "owner_only": True})
+    assert r.status_code == 409 and "나만 보기" in r.json()["detail"]
+    assert fake.cancelled and not fake.chunks
+    assert db_session.query(models.LogbookExport).one().state == "failed"
+
+
+def test_owner_only_off_sends_no_access_field(switchable_client, db_session, user_conn, enabled, fake_lb):
+    fake = fake_lb(sender="EMP001")
+    a = _gmu(db_session, user_conn)
+    switchable_client.as_user()
+    r = switchable_client.post(f"/api/analysis/{a.id}/logbook", json={"paths": _my_paths(switchable_client, a.id)})
+    assert r.status_code == 200, r.text
+    assert "access" not in fake.begin_body and r.json()["access"] == "default"
+
+
+def test_history_marks_logbook_sent(switchable_client, db_session, user_conn, enabled, fake_lb):
+    """LogBook 82 — My Projects 목록에 'LogBook 보관됨'(logbook_sent_at). 실패한 시도는 표시하지 않는다."""
+    fake_lb(sender="EMP001")
+    sent = _gmu(db_session, user_conn)
+    failed_only = _analysis(db_session)
+    db_session.add(models.LogbookExport(analysis_id=failed_only.id, sent_by="EMP001", state="failed"))
+    by_admin = _analysis(db_session)      # 관리자가 All Projects 에서 보낸 것 — 본인 보관함에 없으니 표시 안 함
+    db_session.add(models.LogbookExport(analysis_id=by_admin.id, sent_by="ADMIN001", state="staged"))
+    db_session.commit()
+    switchable_client.as_user()
+    assert switchable_client.post(f"/api/analysis/{sent.id}/logbook",
+                                  json={"paths": _my_paths(switchable_client, sent.id)}).status_code == 200
+    items = {it["id"]: it for it in switchable_client.get("/api/analysis/history/EMP001").json()["items"]}
+    assert items[sent.id]["logbook_sent_at"]
+    assert items[failed_only.id]["logbook_sent_at"] is None
+    assert items[by_admin.id]["logbook_sent_at"] is None

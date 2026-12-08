@@ -380,6 +380,8 @@ def test_launch_next_inbox_only(admin_client, clock, enabled):
     # All Projects 에서 보낸 뒤 '정리 대기 열기' — 허용 목록(inbox)만 넘긴다.
     q = parse_qs(urlparse(_launch(admin_client, {"next": "inbox"}).json()["url"]).query)
     assert q["next"] == ["inbox"]
+    # LogBook 82 — My Projects 'LogBook 보관함 열기'
+    assert parse_qs(urlparse(_launch(admin_client, {"next": "archive"}).json()["url"]).query)["next"] == ["archive"]
     q2 = parse_qs(urlparse(_launch(admin_client, {"next": "https://evil"}).json()["url"]).query)
     assert "next" not in q2
 

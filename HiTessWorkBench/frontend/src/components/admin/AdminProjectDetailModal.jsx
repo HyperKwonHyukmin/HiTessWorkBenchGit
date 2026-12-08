@@ -14,6 +14,7 @@ import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import StatusBadge from '../ui/StatusBadge';
 import { useToast } from '../../contexts/ToastContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { getDisplayProgramName } from '../../contexts/DashboardContext';
 import { exportProjectToLogbook, getAdminProjectFiles } from '../../api/adminProjects';
 import { downloadFileBlob } from '../../api/analysis';
@@ -118,8 +119,20 @@ function FileGroup({ group, selected, onToggle, onToggleAll, onDownload, onPrevi
 export default function AdminProjectDetailModal({
   project, onClose, onExported,
   loadFiles = getAdminProjectFiles, sendToLogbook = exportProjectToLogbook, allowPreview = true,
+  allowOwnerOnly = false,
 }) {
   const { showToast } = useToast();
+  const { employeeId } = useAuth() || {};
+  // LogBook 82 '나만 보기' — My Projects 내 해석 보내기에서만(allowOwnerOnly). 기본 꺼짐, 마지막 값을 이 PC 이 사용자 기준으로 기억
+  const ownerOnlyKey = `workbench:logbook-owner-only:${employeeId || ''}`;
+  const [ownerOnly, setOwnerOnly] = useState(false);
+  useEffect(() => {
+    try { setOwnerOnly(localStorage.getItem(ownerOnlyKey) === '1'); } catch { setOwnerOnly(false); }
+  }, [ownerOnlyKey]);
+  const changeOwnerOnly = (on) => {
+    setOwnerOnly(on);
+    try { localStorage.setItem(ownerOnlyKey, on ? '1' : '0'); } catch { /* 이번 창에서만 */ }
+  };
   const [listing, setListing] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -212,6 +225,7 @@ export default function AdminProjectDetailModal({
         paths: files.filter(f => selected.has(f.path)).map(f => f.path),
         title: title.trim(),
         note: note.trim(),
+        ...(allowOwnerOnly ? { ownerOnly } : {}),
       });
       setResult(data);
       showToast(describeExportResult(data), data.state === 'blocked' ? 'warning' : 'success', 6000);
@@ -408,6 +422,22 @@ export default function AdminProjectDetailModal({
                 />
               </label>
             </div>
+            {allowOwnerOnly && (
+              <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={ownerOnly}
+                  onChange={(e) => changeOwnerOnly(e.target.checked)}
+                  disabled={sending}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#002554]"
+                />
+                <span className="min-w-0 text-xs leading-relaxed text-slate-600">
+                  <b className="text-sm text-slate-800">나만 보기</b>
+                  <span className="block">LogBook 에서 나와 관리자만 봅니다. 나중에 LogBook 에서 공개로 바꿀 수 있습니다.</span>
+                  <span className="block text-slate-500">화면에서 숨기는 것이라, LogBook 공유 폴더 권한이 있는 사람은 탐색기로 파일을 볼 수 있습니다.</span>
+                </span>
+              </label>
+            )}
             {result && (
               <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
                 result.state === 'blocked' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'

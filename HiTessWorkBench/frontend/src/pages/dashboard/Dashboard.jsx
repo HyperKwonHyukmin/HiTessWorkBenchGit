@@ -18,11 +18,11 @@ import UpdateNoticeStrip from '../../components/UpdateNoticeStrip';
 import { EASE_OUT } from '../../components/ui/motion';
 import {
   Activity, AlertTriangle, BarChart3, BookOpen, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, Compass, HelpCircle,
-  FileUp, History, Loader2, Map as MapIcon, Newspaper, Play, RotateCcw,
+  CalendarClock, FileUp, History, Loader2, Map as MapIcon, Newspaper, Play, RefreshCw, RotateCcw,
   Server, Star, TrendingUp, Trophy, X, XCircle, Layers,
 } from 'lucide-react';
 import { getQueueStatus } from '../../api/admin';
-import { getAnalysisHistory, getMonthlyAnalysisCount, getTopPrograms } from '../../api/analysis';
+import { getAnalysisHistory, getMonthlyAnalysisCount, getTopPrograms, rerunAnalysisProject } from '../../api/analysis';
 import { API_BASE_URL } from '../../config';
 import {
   findAppByAnyName, findAppByProgramName, getAppMenuName, getDisplayProgramName,
@@ -35,6 +35,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { isAdmin as getIsAdmin } from '../../utils/auth';
 import { POLLING_POLICY } from '../../hooks/pollingPolicy';
 import { isTerminalJobStatus } from '../../utils/globalJobs';
+import { isServiceActive } from '../../utils/appCatalogueGroups';
 import { FILE_HANDOFF_MENUS, offerDashboardFiles } from '../../utils/dashboardFileHandoff';
 import { canOpenResult, offerResultReentry, reentryMenuForProgram } from '../../utils/resultReentry';
 import { modelWallGroups } from '../../utils/modelThumbnails';
@@ -65,6 +66,11 @@ const PINNED_FAILURE_MAX = 3;
 const ACK_FAILURES_KEY_PREFIX = 'workbench:dashboard-ack-failures:';
 // My Projects 가 마운트 시 읽어 상태 필터를 미리 건다(7일 실패 칩 → 실패만 보기)
 const MY_PROJECTS_STATUS_FILTER_KEY = 'workbench:my-projects-status-filter';
+// My Projects 가 마운트 시 읽어 파일 상태 필터를 미리 건다(보관 만료 임박 칩 → 7일 내 만료만 보기)
+const MY_PROJECTS_FILE_FILTER_KEY = 'workbench:my-projects-file-filter';
+// 많이 쓰는 앱: 개발 중 App 을 걸러도 5개가 남도록 넉넉히 받는다
+const POPULAR_COUNT = 5;
+const POPULAR_FETCH = 15;
 const HISTORY_FETCH = 30;
 const TREND_MONTHS = 6;
 
@@ -266,6 +272,7 @@ const StatusChip = ({ icon: Icon, label, value, tone = 'neutral', onClick, title
     neutral: 'border-white/15 bg-white/[0.08] text-white',
     running: 'border-blue-300/40 bg-blue-400/15 text-white',
     danger: 'border-red-300/50 bg-red-500/20 text-white',
+    warning: 'border-amber-300/50 bg-amber-400/20 text-white',
   }[tone];
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -749,7 +756,7 @@ const ResultGroupRow = ({ group, expanded, onToggle, onDetail }) => {
 
 /** 실패 행 — 묶지 않는다. 사유 한 줄과 '확인'·'같은 앱에서 새로 시작'·'상세·로그' 동작을 붙인다.
  *  셋 중 무엇을 눌러도 본 실패가 되어 위 고정 카드에서 내려간다(최근 목록 안이면 한 줄 '실패' 행으로 남는다). */
-const FailedResultRow = ({ project, onDetail, onRestart, onAcknowledge }) => {
+const FailedResultRow = ({ project, onDetail, onRestart, onAcknowledge, onRerun, rerunning }) => {
   const status = statusOf(project);
   const Icon = status.icon;
   const appTitle = getDisplayProgramName(project.program_name);
@@ -780,7 +787,7 @@ const FailedResultRow = ({ project, onDetail, onRestart, onAcknowledge }) => {
         </div>
         {when}
       </div>
-      <div className="mt-2 flex justify-end gap-1.5">
+      <div className="mt-2 flex flex-wrap justify-end gap-1.5">
         {/* 확인 = 이 실패를 봤다. 큰 카드에서 내려 목록의 한 줄 '실패' 표기로만 남긴다 */}
         <button
           type="button"
@@ -790,6 +797,18 @@ const FailedResultRow = ({ project, onDetail, onRestart, onAcknowledge }) => {
         >
           <Check size={13} /> 확인
         </button>
+        {/* 같은 입력 그대로 다시 제출 — 서버 재시작, 일시 오류처럼 입력과 무관한 실패용. 지원하는 앱만 보인다 */}
+        {onRerun && (
+          <button
+            type="button"
+            onClick={onRerun}
+            disabled={rerunning}
+            title="보관된 입력 파일과 옵션으로 같은 해석을 새 작업으로 다시 제출합니다"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-wait disabled:opacity-60"
+          >
+            {rerunning ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} 같은 입력으로 다시 실행
+          </button>
+        )}
         <button
           type="button"
           onClick={onRestart}
@@ -971,7 +990,7 @@ export default function Dashboard() {
   const { favorites, toggleFavorite } = useFavorites();
   const { setAssessmentPageState } = useAnalysisPageState();
   const { apps: catalogue, getBlock, isBlockedFor } = useAppCatalogue();
-  const { globalJobs = [] } = useGlobalJobs() || {};
+  const { globalJobs = [], startGlobalJob } = useGlobalJobs() || {};
   const { recentApps } = useRecentActivity();
   const admin = getIsAdmin();
 
@@ -987,6 +1006,8 @@ export default function Dashboard() {
   const [months, setMonths] = useState([]);
   const [monthsLoading, setMonthsLoading] = useState(true);
   const [successRate, setSuccessRate] = useState(null);
+  const [expiringCount, setExpiringCount] = useState(0); // 7일 안에 결과 파일이 지워질 내 기록
+  const [rerunningIds, setRerunningIds] = useState(() => new Set());
   const [popular, setPopular] = useState([]);
   const [popularLoading, setPopularLoading] = useState(true);
   const [serverQueue, setServerQueue] = useState(null);
@@ -1066,21 +1087,22 @@ export default function Dashboard() {
         setMonths(targets.map((t, i) => ({ label: `${t.month}월`, count: counts[i] })));
       })
       .finally(() => { if (!cancelled) setMonthsLoading(false); });
-    // 성공률 = 성공 건수 / 전체 건수 (limit=1 로 total 만 받는다)
-    Promise.all([
-      getAnalysisHistory(employeeId, 0, 1),
-      getAnalysisHistory(employeeId, 0, 1, { status: 'Success' }),
-    ]).then(([all, ok]) => {
-      if (cancelled) return;
-      const total = all.data?.total ?? 0;
-      setSuccessRate(total > 0 ? Math.round(((ok.data?.total ?? 0) / total) * 100) : null);
-    }).catch(() => {});
+    // 성공률과 보관 만료 임박 건수 = 서버 요약 한 번(limit=1 + include_summary). 실패하면 둘 다 숨긴다.
+    getAnalysisHistory(employeeId, 0, 1, { include_summary: true })
+      .then(res => {
+        if (cancelled) return;
+        const s = res.data?.summary;
+        setSuccessRate(s?.total > 0 ? s.successRate : null);
+        setExpiringCount(Number(s?.expiringSoon) || 0);
+      })
+      .catch(() => {});
     return () => { cancelled = true; };
-  }, [employeeId]);
+    // historyToken — My Projects 에서 보관을 연장하고 돌아오면(keep-alive) 만료 임박 칩도 새로 받는다
+  }, [employeeId, historyToken]);
 
   useEffect(() => {
     let cancelled = false;
-    getTopPrograms(30, 5)
+    getTopPrograms(30, POPULAR_FETCH)
       .then(res => { if (!cancelled) setPopular(Array.isArray(res.data) ? res.data : []); })
       .catch(() => { if (!cancelled) setPopular([]); })
       .finally(() => { if (!cancelled) setPopularLoading(false); });
@@ -1198,6 +1220,40 @@ export default function Dashboard() {
   // 별을 해제해 쪽 수가 줄면 마지막 쪽으로 당긴다
   const currentFavoritePage = Math.min(favoritePage, Math.max(0, favoritePageCount - 1));
 
+  // 많이 쓰는 앱 — 개발 중 App 은 관리자에게만(선박 App 지도와 같은 규칙, 2026-12-08). 관리자가 숨긴 App 도 뺀다.
+  const visiblePopular = useMemo(() => popular.filter(row => {
+    if (admin) return true;
+    const meta = findAppByProgramName(row.program_name);
+    if (!meta) return true;
+    const app = catalogue.find(a => a.title === meta.title);
+    return !!app && isServiceActive(app);
+  }).slice(0, POPULAR_COUNT), [popular, admin, catalogue]);
+
+  const openExpiringProjects = () => {
+    try { sessionStorage.setItem(MY_PROJECTS_FILE_FILTER_KEY, JSON.stringify({ value: 'expiring', at: Date.now() })); } catch { /* 필터 없이 이동 */ }
+    setCurrentMenu('My Projects');
+  };
+
+  // 실패한 해석을 보관된 같은 입력으로 다시 제출(My Projects 의 재실행과 같은 API)
+  const rerunFailure = async (project) => {
+    if (!project?.id || rerunningIds.has(project.id)) return;
+    setRerunningIds(prev => new Set(prev).add(project.id));
+    try {
+      const res = await rerunAnalysisProject(project.id);
+      const jobId = res.data?.job_id;
+      if (!jobId) throw new Error('job_id missing');
+      acknowledgeFailures([project.id]);
+      const app = findAppByProgramName(project.program_name);
+      startGlobalJob?.(jobId, app?.title || getDisplayProgramName(project.program_name));
+      showToast('같은 입력으로 새 해석을 제출했습니다. 진행은 위 진행 중 목록에서 볼 수 있습니다.', 'success');
+    } catch (error) {
+      showToast(error?.response?.data?.detail || '다시 실행 요청에 실패했습니다.', 'error', 7000);
+    } finally {
+      setRerunningIds(prev => { const next = new Set(prev); next.delete(project.id); return next; });
+    }
+  };
+  const canRerun = (project) => findAppByProgramName(project?.program_name)?.supportsRerun === true;
+
   // ── 내 작업 ─────────────────────────────────────────────
   const liveJobs = globalJobs.filter(job => !isTerminalJobStatus(job.status));
   // 방금 끝난 작업은 FINISHED_LINGER_MS 동안 '진행 중' 자리에서 완료/실패로 바뀐 모습을 보여 준다.
@@ -1291,6 +1347,8 @@ export default function Dashboard() {
               {todayLabel} · {user?.department || '부서 정보 없음'} · <span className="font-mono">{(() => { try { return new URL(API_BASE_URL).host; } catch { return API_BASE_URL; } })()}</span>
             </p>
           </div>
+          {/* 상태 칩 묶음과 바로가기 묶음을 따로 감싼다 — 좁은 창에서 단추 하나만 다음 줄로 떨어지지 않고 묶음째 내려간다 */}
+          <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip icon={Activity} label="실행 중" value={liveJobs.length} tone={liveJobs.length > 0 ? 'running' : 'neutral'} />
             <StatusChip
@@ -1312,6 +1370,19 @@ export default function Dashboard() {
                 : `서버에서 지금 돌아가는 해석 ${serverQueue?.running ?? 0}건 / 동시에 돌릴 수 있는 최대 ${serverQueue?.limit ?? 0}건 (전체 사용자)`
                   + (serverPending > 0 ? ` · 대기 ${serverPending}건 — 새 해석은 앞 작업이 끝나면 시작됩니다` : ' · 지금 실행하면 바로 시작됩니다')}
             />
+            {/* 7일 안에 결과 파일이 지워질 내 기록 — 있을 때만 보인다. 누르면 My Projects '7일 내 만료' 목록(거기서 보관 연장) */}
+            {expiringCount > 0 && (
+              <StatusChip
+                icon={CalendarClock}
+                label="보관 만료 임박"
+                value={expiringCount}
+                tone="warning"
+                onClick={openExpiringProjects}
+                title={`결과 파일이 7일 안에 지워질 내 해석 ${expiringCount}건 · 누르면 목록에서 보관을 연장할 수 있습니다`}
+              />
+            )}
+          </div>
+          <div className="flex items-center gap-2">
             <span className="mx-0.5 hidden h-6 w-px bg-white/15 lg:block" aria-hidden="true" />
             {/* Hi-TESS LogBook — 모달 안에서 WorkBench 계정으로 바로 접속 */}
             <button
@@ -1329,6 +1400,7 @@ export default function Dashboard() {
               onVideo={() => setModal('video')}
               onNewsletter={() => setModal('newsletter')}
             />
+          </div>
           </div>
         </div>
       </div>
@@ -1507,6 +1579,8 @@ export default function Dashboard() {
                         onDetail={() => { acknowledgeFailures([project.id]); openProjectDetail(project); }}
                         onRestart={() => { acknowledgeFailures([project.id]); openProgram(project.program_name); }}
                         onAcknowledge={() => acknowledgeFailures([project.id])}
+                        onRerun={canRerun(project) ? () => rerunFailure(project) : undefined}
+                        rerunning={rerunningIds.has(project.id)}
                       />
                     ))}
                   </ul>
@@ -1525,6 +1599,8 @@ export default function Dashboard() {
                     onDetail={() => { acknowledgeFailures([group.head.id]); openProjectDetail(group.head); }}
                     onRestart={() => { acknowledgeFailures([group.head.id]); openProgram(group.head.program_name); }}
                     onAcknowledge={() => acknowledgeFailures([group.head.id])}
+                    onRerun={canRerun(group.head) ? () => rerunFailure(group.head) : undefined}
+                    rerunning={rerunningIds.has(group.head.id)}
                   />
                 ) : (
                   <ResultGroupRow
@@ -1545,6 +1621,7 @@ export default function Dashboard() {
       {/* ── 선박 App 지도 — 내 작업 아래, 참고 지표 위(2026-12-07: 맨 아래면 첫 화면에 머리조차 안 보여 자리를 바꿈). 데이터(내 기록)는 '내 해석 기록' 보기를 열 때만 받는다 ── */}
       <ShipAppMap
         catalogue={catalogue}
+        admin={admin}
         employeeId={employeeId}
         active={currentMenu === 'Dashboard'}
         refreshKey={historyToken}
@@ -1560,7 +1637,7 @@ export default function Dashboard() {
             <MonthlyTrendStrip months={months} loading={monthsLoading} successRate={successRate} />
           </div>
           <div className="border-t border-slate-100 pt-4 xl:col-span-7 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0">
-            <PopularStrip rows={popular} loading={popularLoading} onOpen={openProgram} />
+            <PopularStrip rows={visiblePopular} loading={popularLoading} onOpen={openProgram} />
           </div>
         </div>
       </section>

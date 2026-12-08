@@ -35,6 +35,8 @@ import { findAppByProgramName, getDisplayProgramName, useGlobalJobs } from '../.
 import { isDoublePipeProject, normalizeDoublePipeProject } from '../../utils/doublePipeProject';
 import { canOpenResult, offerResultReentry, reentryMenuForProgram } from '../../utils/resultReentry';
 import { useNavigation } from '../../contexts/NavigationContext';
+import { useLogbookLauncher } from '../../components/analysis/runFrame/LogbookImportButton';
+import { formatShortDateTime } from '../../utils/adminProjectFiles';
 
 const FILE_RETENTION_DAYS = 30;
 
@@ -304,8 +306,23 @@ const DoublePipeProjectDetails = ({ project, filesMissing, onDownload }) => {
 // ==========================================
 // 3. 프로젝트 상세 모달 (공유 Modal 컴포넌트 사용)
 // ==========================================
+/** LogBook 82 — LogBook 으로 보낸 해석 표시. 보관 기간이 끝나도 LogBook 에 남는다는 뜻 */
+const LogbookKeptBadge = ({ sentAt, className = '' }) => (
+  <span
+    className={`inline-flex shrink-0 items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold text-blue-800 whitespace-nowrap ${className}`}
+    title={`LogBook 에 보관됨 (${formatShortDateTime(sentAt)} 보냄). My Projects 보관 기간이 끝나도 LogBook 에 남습니다.`}
+  >
+    <BookOpen size={11} aria-hidden="true" />
+    LogBook
+  </span>
+);
+
 const ProjectDetailModal = ({ project, onClose, onOpen3D, onOpenResult, onSendToLogbook }) => {
   const { showToast } = useToast();
+  // LogBook 82 — 보낸 해석은 LogBook '내 보관함'에서 오래 둔다(My Projects 는 한 달 보관)
+  const { open: openLogbookArchive, launching: archiveLaunching } = useLogbookLauncher({
+    next: 'archive', showToast, openedMessage: 'LogBook 내 보관함을 열었습니다.',
+  });
   const [xlsxDownloading, setXlsxDownloading] = useState({});
   const [filesMissing, setFilesMissing] = useState(false);
 
@@ -413,7 +430,13 @@ const ProjectDetailModal = ({ project, onClose, onOpen3D, onOpenResult, onSendTo
       title={project?.project_name || 'Unnamed Project'}
       size="xl"
       footer={
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {project?.logbook_sent_at && (
+            <Button variant="secondary" size="md" onClick={openLogbookArchive} disabled={archiveLaunching}>
+              <BookOpen size={15} aria-hidden="true" />
+              LogBook 보관함 열기
+            </Button>
+          )}
           {onSendToLogbook && project?.status === 'Success' && !filesMissing && (
             <Button variant="secondary" size="md" onClick={() => onSendToLogbook(project)}>
               <BookOpen size={15} aria-hidden="true" />
@@ -431,6 +454,7 @@ const ProjectDetailModal = ({ project, onClose, onOpen3D, onOpenResult, onSendTo
             <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-bold">ID: {project.id}</span>
             <span>{new Date(project.created_at).toLocaleString()}</span>
             <FileRetentionBadge project={project} />
+            {project.logbook_sent_at && <LogbookKeptBadge sentAt={project.logbook_sent_at} />}
           </div>
 
           <section className="mb-6 rounded-xl border border-slate-200 bg-slate-50/70">
@@ -743,7 +767,14 @@ export default function MyProjects() {
     } catch { /* 기본값 */ }
     return 'All';
   });
-  const [fileStatusFilter, setFileStatusFilter] = useState('All');
+  // 대시보드 '보관 만료 임박' 칩이 남긴 파일 상태 필터(위 상태 필터와 같은 5초 규칙)
+  const [fileStatusFilter, setFileStatusFilter] = useState(() => {
+    try {
+      const preset = JSON.parse(sessionStorage.getItem('workbench:my-projects-file-filter') || 'null');
+      if (preset && Date.now() - preset.at < 5000 && preset.value === 'expiring') return 'expiring';
+    } catch { /* 기본값 */ }
+    return 'All';
+  });
   const [selectedProject, setSelectedProject] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -1283,6 +1314,7 @@ export default function MyProjects() {
                       <div className="flex min-w-0 items-center">
                         <div className="hidden 2xl:block shrink-0 p-2 bg-slate-100 rounded text-slate-400 mr-3 group-hover:bg-blue-100 group-hover:text-blue-600 transition-colors"><Box size={18} /></div>
                         <p className="min-w-0 truncate font-bold text-slate-700 text-sm group-hover:text-blue-700 transition-colors" title={project.project_name || undefined}>{project.project_name || 'Unnamed Project'}</p>
+                        {project.logbook_sent_at && <LogbookKeptBadge sentAt={project.logbook_sent_at} className="ml-2" />}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs font-medium text-slate-600"><span className="inline-block bg-slate-100 px-2 py-1 rounded border border-slate-200 whitespace-nowrap max-w-[170px] 2xl:max-w-[220px] truncate align-middle" title={project.program_name}>{getDisplayProgramName(project.program_name)}</span></td>
@@ -1480,6 +1512,8 @@ export default function MyProjects() {
         loadFiles={getMyProjectLogbookFiles}
         sendToLogbook={exportMyProjectToLogbook}
         allowPreview={false}
+        allowOwnerOnly
+        onExported={() => fetchHistory()}
       />
 
       {/* 3D BDF Viewer Modal (모델 형상만) — 비-Truss Assessment / 비-HP-SCR 프로젝트용 */}

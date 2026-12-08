@@ -47,7 +47,7 @@ IMPORT_TIMEOUT_SECONDS = 120.0
 IMPORT_CHUNK_SIZE = 1024 * 1024
 SOURCE_FILE_NAME = "logbook_source.json"
 VALID_TARGETS = {"gmu", "truss"}
-VALID_NEXT = {"inbox"}
+VALID_NEXT = {"inbox", "archive"}   # archive = LogBook 82 내 보관함(My Projects 'LogBook 보관됨')
 VALID_IMPORT_TARGETS = {"GroupModuleUnit", "TrussAssessment"}
 # import target(WB App 이름) → LB content 요청의 target(=launch/sso 의 target 과 같은 짧은 이름).
 LB_TARGET_OF_IMPORT = {"GroupModuleUnit": "gmu", "TrussAssessment": "truss"}
@@ -72,7 +72,7 @@ def _bearer_token(request: Request) -> str:
 class LaunchRequest(BaseModel):
     target: Optional[str] = None
     slot: Optional[int] = None
-    # 자동 로그인 뒤 열 LogBook 화면 — 'inbox'(정리 대기, All Projects 보내기 후)만. LogBook 도 같은 허용 목록이다.
+    # 자동 로그인 뒤 열 LogBook 화면 — 'inbox'(정리 대기, 보내기 후), 'archive'(내 보관함, 82). LogBook 도 같은 허용 목록이다.
     next: Optional[str] = None
 
 

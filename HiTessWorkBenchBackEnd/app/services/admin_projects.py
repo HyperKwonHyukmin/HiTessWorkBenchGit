@@ -451,10 +451,20 @@ def _raise_for(resp: httpx.Response, what: str, *, by_owner: bool = False) -> No
     raise ExportError(502, message)
 
 
+# LogBook 82 — '나만 보기'(올린 사람과 LV3 만 보는 공개 단계). LogBook 이 묶음 시작 응답에 이 값을 그대로
+# 돌려줘야 지원하는 것으로 본다. 옛 LogBook 은 모르는 칸을 버리고 일반 공개로 저장하므로, 돌려받지 못하면
+# 파일을 하나도 올리지 않고 묶음을 지운 뒤 멈춘다(조용히 공개되는 것을 막는다).
+OWNER_ONLY_ACCESS = "owner_only"
+OWNER_ONLY_UNSUPPORTED = ("LogBook 이 아직 '나만 보기'를 지원하지 않습니다. 아무것도 보내지 않았습니다. "
+                          "'나만 보기'를 끄고 보내거나, 관리자에게 LogBook 업데이트를 요청하세요.")
+
+
 def send_to_logbook(*, sender: str, name: str, origin: dict,
-                    picked: list[tuple[str, str, str]], by_owner: bool = False) -> dict:
+                    picked: list[tuple[str, str, str]], by_owner: bool = False,
+                    access: Optional[str] = None) -> dict:
     """선택한 파일을 LogBook 정리 대기로 보낸다. DRM 으로 암호화된 파일은 LogBook 이 받지 않아 rejected 로 넘긴다.
     by_owner = My Projects 에서 해석 주인이 직접 보냄(오류 문구만 다르다).
+    access = 'owner_only' 면 LogBook 82 '나만 보기'로 보낸다(지원 안 하는 LogBook 이면 ExportError 409).
     돌려주는 것: {key, state, blocked, rejected, file_count, total_bytes}."""
     secret = lb.integration_secret()
     if not secret:
@@ -466,12 +476,20 @@ def send_to_logbook(*, sender: str, name: str, origin: dict,
     total = 0
     try:
         with httpx.Client(timeout=EXPORT_TIMEOUT, transport=_http_transport) as client:
-            r = client.post(f"{base}/api/integration/uploads", params=params, headers=headers,
-                            json={"name": name[:255], "origin": origin,
-                                  # LogBook 65 — 감사 기록의 by(owner/admin)를 가른다. 옛 LogBook 은 모르는 칸이라 버린다
-                                  "via": "my_projects" if by_owner else "all_projects"})
+            begin = {"name": name[:255], "origin": origin,
+                     # LogBook 65 — 감사 기록의 by(owner/admin)를 가른다. 옛 LogBook 은 모르는 칸이라 버린다
+                     "via": "my_projects" if by_owner else "all_projects"}
+            if access:
+                begin["access"] = access
+            r = client.post(f"{base}/api/integration/uploads", params=params, headers=headers, json=begin)
             _raise_for(r, "묶음 시작", by_owner=by_owner)
             key = r.json()["key"]
+            if access and r.json().get("access") != access:
+                try:
+                    client.delete(f"{base}/api/integration/uploads/{key}", params=params, headers=headers)
+                except httpx.HTTPError:
+                    pass
+                raise ExportError(409, OWNER_ONLY_UNSUPPORTED)
             try:
                 for real, folder, rel in picked:
                     lb_rel = f"{folder}/{rel}"
@@ -521,6 +539,7 @@ def send_to_logbook(*, sender: str, name: str, origin: dict,
         "rejected": rejected,
         "file_count": len(declared),
         "total_bytes": total,
+        "access": access or "default",
     }
 
 
@@ -528,7 +547,7 @@ def send_to_logbook(*, sender: str, name: str, origin: dict,
 
 def export_analysis(db, record: models.Analysis, resolved: dict, *, sender: str, owner: str,
                     requested: list[str], title: Optional[str], note: Optional[str], ip: Optional[str],
-                    user_connection_dir: str, by_owner: bool = False) -> dict:
+                    user_connection_dir: str, by_owner: bool = False, access: Optional[str] = None) -> dict:
     """고른 파일(+ 권상 Wire 세트 자동 첨부)을 LogBook 으로 보내고 LogbookExport 행과 활동 기록을 남긴다.
 
     관리자(`POST /api/admin/projects/{id}/logbook`)와 해석 주인(`POST /api/analysis/{id}/logbook`, LogBook 65)이
@@ -561,7 +580,8 @@ def export_analysis(db, record: models.Analysis, resolved: dict, *, sender: str,
     row = models.LogbookExport(analysis_id=record.id, sent_by=sender, title=title, note=note,
                                created_at=datetime.now())
     try:
-        result = send_to_logbook(sender=sender, name=title, origin=origin, picked=picked, by_owner=by_owner)
+        result = send_to_logbook(sender=sender, name=title, origin=origin, picked=picked, by_owner=by_owner,
+                                 access=access)
     except ExportError as exc:
         row.state = "failed"
         row.error = exc.message
@@ -581,5 +601,6 @@ def export_analysis(db, record: models.Analysis, resolved: dict, *, sender: str,
     db.commit()
     log_activity(db, "LOGBOOK_EXPORT", employee_id=sender, ip_address=ip,
                  action_detail={"analysis_id": record.id, "batch_key": result["key"], "state": result["state"],
-                                "files": result["file_count"], "auto_added": auto_added, "by_owner": by_owner})
+                                "files": result["file_count"], "auto_added": auto_added, "by_owner": by_owner,
+                                "access": result["access"]})
     return {**result, "export_id": row.id, "title": title, "auto_added": auto_added}

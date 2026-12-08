@@ -78,7 +78,9 @@ export function describeExportResult(result) {
   if (result.blocked?.length) parts.push(`이미 LogBook 에 있는 BDF ${result.blocked.length}개 제외`);
   if (result.rejected?.length) parts.push(`DRM 파일 ${result.rejected.length}개 제외`);
   if (result.state === 'blocked') return `모든 파일이 이미 LogBook 에 있어 새 묶음을 만들지 않았습니다 (${parts.slice(1).join(', ')}).`;
-  return `LogBook 정리 대기로 보냈습니다 — ${parts.join(', ')}.`;
+  // LogBook 82 — '나만 보기'로 보낸 묶음은 LogBook 에서 나와 관리자만 본다
+  const scope = result.access === 'owner_only' ? '(나만 보기)' : '';
+  return `LogBook 정리 대기로 보냈습니다${scope} — ${parts.join(', ')}.`;
 }
 
 /**

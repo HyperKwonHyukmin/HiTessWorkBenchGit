@@ -825,7 +825,27 @@ def get_analysis_history(
     else:
         total = base_q.count()
         history = _ordered_analysis_rows(db, base_q, skip=skip, limit=limit)
-    return {"total": total, "skip": skip, "limit": limit, "items": [_serialize_analysis(r) for r in history], "summary": summary}
+    items = [_serialize_analysis(r) for r in history]
+    _attach_logbook_sent(db, items, owner=employee_id)
+    return {"total": total, "skip": skip, "limit": limit, "items": items, "summary": summary}
+
+
+def _attach_logbook_sent(db: Session, items: list[dict], *, owner: str) -> None:
+    """LogBook 82 — 이 페이지의 해석 중 **본인이** LogBook 으로 보낸 것에 `logbook_sent_at`(마지막으로 보낸 때)을 단다.
+    My Projects 의 'LogBook 보관됨' 표시와 '보관함 열기'용. 관리자가 All Projects 에서 보낸 것은 관리자 이름의 자료라
+    본인 보관함에 없으므로 세지 않는다. 실패한 시도도 세지 않고, 'blocked'(모두 이미 LogBook 에 있음)는 센다.
+    정렬 없이 analysis_id 로 묶기만 해 MySQL 정렬 버퍼 문제가 없다. 쿼리 1번."""
+    ids = [it["id"] for it in items if it.get("id") is not None]
+    if not ids:
+        return
+    E = models.LogbookExport
+    sent = dict(db.query(E.analysis_id, func.max(E.created_at))
+                .filter(E.analysis_id.in_(ids), E.state != "failed",
+                        func.lower(E.sent_by) == (owner or "").strip().lower())
+                .group_by(E.analysis_id).all())
+    for it in items:
+        at = sent.get(it.get("id"))
+        it["logbook_sent_at"] = at.isoformat() if at else None
 
 
 @router.get("/analysis/all")

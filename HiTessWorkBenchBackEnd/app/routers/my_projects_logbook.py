@@ -77,6 +77,8 @@ class MyLogbookExportRequest(BaseModel):
     paths: list[str] = Field(min_length=1, max_length=svc.MAX_EXPORT_FILES)
     title: Optional[str] = Field(default=None, max_length=200)
     note: Optional[str] = Field(default=None, max_length=1000)
+    # LogBook 82 — '나만 보기': LogBook 에서 나와 관리자(LV3)만 본다. 관리자 All Projects 보내기에는 없다
+    owner_only: bool = False
 
 
 @router.post("/{analysis_id}/logbook")
@@ -98,6 +100,7 @@ def my_logbook_export(
             db, record, admin_router._resolved(db, record), sender=owner, owner=owner,
             requested=payload.paths, title=payload.title, note=payload.note,
             ip=request.client.host if request.client else None,
-            user_connection_dir=analysis_router._USER_CONNECTION_DIR, by_owner=True)
+            user_connection_dir=analysis_router._USER_CONNECTION_DIR, by_owner=True,
+            access=svc.OWNER_ONLY_ACCESS if payload.owner_only else None)
     except svc.ExportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)

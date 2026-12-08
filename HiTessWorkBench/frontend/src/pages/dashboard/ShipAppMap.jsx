@@ -9,13 +9,13 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ArrowRight, ChevronRight, Lock, Ship } from 'lucide-react';
 import { getAnalysisHistory } from '../../api/analysis';
 import { findAppByProgramName } from '../../contexts/DashboardContext';
-import { CardArt, resolveCardArt } from '../../components/ui/cardArt';
 import { DashboardSectionTitle } from './dashboardShared';
 import MAP from '../../assets/shipMap/zones.json';
 import {
   HEAT_ALPHA, MAP_H, MAP_W, SHIP_ZONES, ZONE_LABEL_AT,
   aggregateMyRuns, fetchRunsSince, heatScale, layoutFor, runStatusTone, zoneAtUV, zoneRunCount,
 } from '../../utils/shipAppMap';
+import { isServiceActive } from '../../utils/appCatalogueGroups';
 import './ShipAppMap.css';
 
 const IMG = import.meta.glob('../../assets/shipMap/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -50,7 +50,6 @@ const ModeSwitch = ({ value, onChange }) => (
 );
 
 const AppTile = ({ app, index, zoneId, zones, mine, record, onOpen }) => {
-  const art = resolveCardArt(app);
   const dev = app.devStatus && app.devStatus !== 'Active';
   const also = alsoText(zones.filter(z => z.id !== zoneId && z.apps.some(a => a.title === app.title)).map(z => z.name));
   let foot;
@@ -68,19 +67,13 @@ const AppTile = ({ app, index, zoneId, zones, mine, record, onOpen }) => {
   return (
     <li style={{ '--i': index }}>
       <button type="button" className={`sam-app ${MODE_CLS[app.mode] || MODE_CLS.File}`} title={app.description} onClick={() => onOpen(app.title)}>
-        <span className="sam-band">
-          <span className="sam-tags">
-            {app.category && <span className="sam-tag">{app.category}</span>}
-            {dev && <span className="sam-devb"><Lock size={11} aria-hidden="true" />개발 중</span>}
-          </span>
-          {art && <CardArt name={art} className="sam-art" drawDelay={index * 60 + 120} />}
-        </span>
         <span className="sam-body">
           <b>{app.title}</b>
           <span className="sam-ds">{app.description}</span>
         </span>
         <span className="sam-foot">
           <span className="sam-fm">
+            {dev && <span className="sam-devb"><Lock size={11} aria-hidden="true" />개발 중</span>}
             {foot}
             {also && <span className="g">{also}</span>}
           </span>
@@ -91,7 +84,7 @@ const AppTile = ({ app, index, zoneId, zones, mine, record, onOpen }) => {
   );
 };
 
-export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, onOpenApp, onAllApps }) {
+export default function ShipAppMap({ catalogue, admin, employeeId, active, refreshKey, onOpenApp, onAllApps }) {
   const [mode, setMode] = useState(() => {
     try { return localStorage.getItem(MODE_KEY) === 'mine' ? 'mine' : 'apps'; } catch { return 'apps'; }
   });
@@ -109,12 +102,15 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
   const labelRefs = useRef({});
   const focusNext = useRef(null);
 
-  // 카탈로그에 있는 App 만(관리자가 숨긴 앱, 이름이 바뀐 앱은 빠진다)
+  // 카탈로그에 있는 App 만(관리자가 숨긴 앱, 이름이 바뀐 앱은 빠진다).
+  // 개발 중 App 은 관리자에게만 보인다(2026-12-08 사용자 지시). App 이 하나도 없는 구역은 이름표를 숨기고 고를 수 없다.
   const zones = useMemo(() => {
-    const byTitle = new Map((catalogue || []).map(a => [a.title, a]));
+    const byTitle = new Map((catalogue || []).filter(a => admin || isServiceActive(a)).map(a => [a.title, a]));
     return SHIP_ZONES.map(z => ({ ...z, apps: z.apps.map(t => byTitle.get(t)).filter(Boolean) }));
-  }, [catalogue]);
+  }, [catalogue, admin]);
   const zoneOf = useCallback((id) => zones.find(z => z.id === id), [zones]);
+  const usable = useMemo(() => zones.filter(z => z.apps.length), [zones]);
+  const isUsable = useCallback((id) => !!id && usable.some(z => z.id === id), [usable]);
   const mapApps = useMemo(() => [...new Map(zones.flatMap(z => z.apps).map(a => [a.title, a])).values()], [zones]);
 
   const mine = mode === 'mine';
@@ -173,7 +169,7 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
   };
   const select = (id, byKey) => {
     const z = zoneOf(id);
-    if (!z) return;
+    if (!z || !z.apps.length) return;
     setZone(id); setHover(null); setOut(false);
     setLive(`${z.name}, ${mine ? `내 기록 ${countOf(z)}건` : `App ${z.apps.length}개`}`);
     focusNext.current = byKey ? 'detail' : null;
@@ -205,6 +201,8 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, zone]);
   useEffect(() => { if (!active) { setHover(null); setOut(false); } }, [active]);
+  // 카탈로그가 늦게 바뀌어 고른 구역의 App 이 모두 빠지면 전체 지도로 돌아간다
+  useEffect(() => { if (zone && !isUsable(zone)) setZone(null); }, [zone, isUsable]);
 
   // ── 그림 위 위치 → 구역 ──
   const zoneAt = (cx, cy) => {
@@ -217,13 +215,13 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
     if (t) { setOut(false); setHover(t.dataset.z); return; }
     if (e.target.closest?.('.sam-bar') || e.target.closest?.('.sam-density')) { setOut(false); setHover(null); return; }
     const id = zoneAt(e.clientX, e.clientY);
-    if (zone) { setOut(id !== zone); setHover(null); } else setHover(id);
+    if (zone) { setOut(id !== zone); setHover(null); } else setHover(isUsable(id) ? id : null);
   };
   const onClick = (e) => {
     if (e.target.closest?.('.sam-bar') || e.target.closest?.('.sam-density') || e.target.closest?.('.sam-lbl')) return;
     const id = zoneAt(e.clientX, e.clientY);
     if (zone) { if (id !== zone) reset(false); return; }
-    if (id) select(id, false);
+    if (isUsable(id)) select(id, false);
   };
   const onLabel = (e, id) => {
     const byKey = e.detail === 0;
@@ -234,9 +232,9 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
   // ── 그리기 값 ──
   const heat = mine && !zone && ready;
   const cur = zone ? zoneOf(zone) : null;
-  const activeCount = mapApps.filter(a => a.devStatus === 'Active').length;
+  const activeCount = mapApps.filter(isServiceActive).length;
   let meta;
-  if (!mine) meta = `App ${mapApps.length}개, 운영 중 ${activeCount}개`;
+  if (!mine) meta = activeCount === mapApps.length ? `App ${mapApps.length}개` : `App ${mapApps.length}개, 운영 중 ${activeCount}개`;
   else if (ready) meta = `올해 내 해석 ${runs.total}건`;
   else if (runs?.error) meta = '';
   else meta = '불러오는 중';
@@ -272,12 +270,13 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
     panel = <p className="sam-idle sam-hint">내 해석 기록을 불러오는 중입니다.</p>;
   } else if (mine) {
     const used = mapApps.filter(a => byApp[a.title]?.count).length;
-    const top = [...zones].sort((a, b) => countOf(b) - countOf(a))[0];
+    // 고를 수 있는 구역에서만 — App 이 없어 숨긴 구역을 '가장 많이 쓴 구역'으로 보이지 않는다
+    const top = [...usable].sort((a, b) => countOf(b) - countOf(a))[0];
     panel = !runs.total ? (
       <p className="sam-idle sam-hint">올해 해석 기록이 아직 없습니다. App 에서 해석을 실행하면 구역별 농도가 그림에 쌓입니다.</p>
     ) : (
       <div className="sam-idle num">
-        <span className="sam-stat">가장 많이 쓴 구역<b>{top.name} {countOf(top)}건</b></span>
+        {top && countOf(top) > 0 && <span className="sam-stat">가장 많이 쓴 구역<b>{top.name} {countOf(top)}건</b></span>}
         <span className="sam-stat">써 본 App<b>{used}개 / 전체 {mapApps.length}개</b></span>
         <span className="sam-hint">구역을 누르면 그 구역의 내 기록이 나옵니다.</span>
       </div>
@@ -287,7 +286,9 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
   }
 
   return (
-    <section aria-labelledby="dashboard-shipmap-title" className="sam mt-4">
+    <section aria-labelledby="dashboard-shipmap-title" className="sam relative mt-4">
+      {/* section 의 relative = 맨 아래 sr-only(absolute) 문구의 기준. 없으면 문구가 문서 맨 아래(2000px 넘게)에 놓여
+          문서 전체가 스크롤 가능해지고, 지도 아래까지 휠을 내리면 앱 전체가 위로 밀려 빈 띠가 생긴다(2026-12-08) */}
       <div className="mb-2 flex min-h-[32px] flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 items-center gap-2">
           <DashboardSectionTitle icon={Ship} title={<span id="dashboard-shipmap-title">선박 App 지도</span>} />
@@ -321,7 +322,7 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
             style={{ '--k': lay.k, transform: `translate(${lay.tx.toFixed(1)}px,${lay.ty.toFixed(1)}px) scale(${lay.k.toFixed(3)})` }}
           >
             <img className="sam-base" src={img('ship')} alt="" width="3200" height="1240" draggable="false" />
-            {LAYERS.map(kind => zones.map(z => {
+            {LAYERS.map(kind => usable.map(z => {
               const sel = zone === z.id; const hov = hover === z.id && !sel;
               let opacity;
               if (kind === 'fill') opacity = heat ? HEAT_ALPHA[scale.step(countOf(z))] * (hover && !hov ? 0.3 : 1) : 0;
@@ -330,7 +331,7 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
               return <img key={`${kind}-${z.id}`} className={`sam-lay sam-${kind}${cls}`} style={opacity === undefined ? undefined : { opacity }} src={img(`${kind}_${z.id}`)} alt="" draggable="false" />;
             }))}
             <svg className="sam-leads" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" aria-hidden="true">
-              {zones.map(z => {
+              {usable.map(z => {
                 const a = MAP.zones[z.id]; const [px, py] = ZONE_LABEL_AT[z.id];
                 const on = zone === z.id || hover === z.id;
                 return (
@@ -342,7 +343,7 @@ export default function ShipAppMap({ catalogue, employeeId, active, refreshKey, 
               })}
             </svg>
             <div onFocus={(e) => { const t = e.target.closest('.sam-lbl'); if (t) setHover(t.dataset.z); }} onBlur={() => setHover(null)}>
-              {zones.map(z => {
+              {usable.map(z => {
                 const [px, py] = ZONE_LABEL_AT[z.id];
                 const vis = lay.labels[z.id];
                 const n = mine && ready ? countOf(z) : null;

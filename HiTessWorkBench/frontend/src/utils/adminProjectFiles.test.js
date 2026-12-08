@@ -81,3 +81,8 @@ test('describeLiftingSet — Wire 없으면 안내 없음, 결과 없으면 경�
   assert.match(describeLiftingSet({ wire: ['x'], result: [], missing: [] }), /결과 화면을 열 수 없습니다/);
   assert.match(describeLiftingSet({ wire: ['x'], result: ['y'], missing: [] }), /미리 체크/);
 });
+
+test('describeExportResult: 나만 보기로 보낸 묶음은 문구에 표시한다(LogBook 82)', () => {
+  assert.match(describeExportResult({ file_count: 2, state: 'staged', access: 'owner_only' }), /^LogBook 정리 대기로 보냈습니다\(나만 보기\) — 2개 파일/);
+  assert.doesNotMatch(describeExportResult({ file_count: 2, state: 'staged', access: 'default' }), /나만 보기/);
+});

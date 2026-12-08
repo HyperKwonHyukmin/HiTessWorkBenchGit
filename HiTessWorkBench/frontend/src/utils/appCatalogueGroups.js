@@ -63,7 +63,7 @@ export function buildCatalogueGroups(apps, { favorites = [], categoryOrder = [] 
   return { favoriteApps, categories };
 }
 
-const isServiceActive = (app) => !app.devStatus || app.devStatus === 'Active';
+export const isServiceActive = (app) => !app.devStatus || app.devStatus === 'Active';
 
 /**
  * 카테고리 필터 탭과 개수 — '그 탭을 누르면 지금 화면에 보이는 앱 수'만 센다.
