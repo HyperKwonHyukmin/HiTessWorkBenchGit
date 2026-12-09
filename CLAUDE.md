@@ -90,6 +90,10 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 | 해석 실패 위치 문구(`위치 후보 절점:`) | 백엔드 `services/f06_location.py` | MU `data/structuralFailure.js`, MF `utils/solveFailure.js` | 없음 |
 | MF 강재 등급과 판정 | 엔진 `SteelGrade` | 백엔드 `judge_member` | 없음 |
 | MF 새 단면 치수(부식 마진 포함) | 백엔드 `mooring_row_edit._new_dims` | MF Studio `rowDims`, `sectionSketch.aboveHeights` | 없음 |
+| MF 새 단면으로 부재 추가(ANGLE, TBAR, FLATBAR 칸과 참조 모양) | 백엔드 `mooring_row_edit.new_section_dims`, `apply_new_sections` | MF Studio `sectionSketch.newSectionDims`, `memberEdits` addElement 의 단면 재사용 | 양쪽 시험(같은 값 263x90x850) |
+| MF 부재 삭제 규칙(보강 복제 함께, 고아 노드, 하중 노드 막기, 지운 원래 RBE 는 참조 아님) | bridge `delete_elements_from_params`, `deck_load_node_ids`, `hoist_base_rigid_deletions` | MF Studio `utils/memberEdits.js` `deleteCheck`, `deckLoadNodeIds`, `liveRigids` | 양쪽 시험(같은 모델) |
+| MF 행 편집과 삭제의 겹침(행 부재를 모두 지우면 건너뜀, 나눈 조각이 남으면 조각이 따라감) | 백엔드 `mooring_row_edit.apply_row_edits` | MF Studio `utils/csvTable.js` `buildCsvSheet` 의 '부재 지움' 판정 | 양쪽 시험 |
+| MF 보고서 편집 기록 키(새 부재 `sectionKind`, 맨 위 `deletedElements`) | 백엔드 `analysis._record_edit_history` | 엔진 `ReportDataCollector.ReadUserMembers` | 양쪽 시험(키 이름은 따로 검사 안 함) |
 | MF 단면 이름표 | 엔진 `ProfileInfo.ShortLabel` | MF Studio `utils/shipLabel.js` | 없음 |
 | nastran_bridge | InHouse `NastranBridge/nastran_bridge.py` (145 실사용) | `WorkBenchSubModule/Nastran_bridge` (70 백엔드가 import) | 없음 |
 | Truss 허용응력 Property ID | C# `ElementStressChecker` | 백엔드 `assessment_diagnostics._ALLOWABLE_PROPERTY_IDS` | 없음 |

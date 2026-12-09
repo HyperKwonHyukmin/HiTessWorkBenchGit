@@ -225,15 +225,102 @@ def _find_or_add_property(edited: dict, source: dict, dims: list[float]) -> int:
     return new_id
 
 
+# ── 새 단면으로 부재 추가(2026-12-09 MF 현업 요청 — 단면 목록에 없는 T, L 바) ─────────────────
+# 종류 → 해석 단면 모양과 사용자가 넣는 CSV 칸(엔진 CSV 칸 번호 그대로). 유효폭과 갑판 두께는 참조 부재 단면에서 가져온다.
+NEW_SECTION_SHAPES = {"ANGLE": "I", "TBAR": "I", "FLATBAR": "T"}
+NEW_SECTION_CELLS = {"ANGLE": (2, 3, 4, 5), "TBAR": (2, 3, 4, 5), "FLATBAR": (2, 3)}
+
+
+def new_section_dims(kind: str, cells: dict, ref_prop: dict, corrosion: float = 0.0) -> list[float]:
+    """CSV 칸 값(높이, 웹 두께, 면재 폭, 면재 두께) + 참조 단면(유효폭, 갑판 두께) → 새 PBEAML 치수.
+
+    행 편집과 같은 _new_dims 를 쓴다(엔진 AngleToIBeam, TbarToIBeam, FlatbarToTBeam 과 같은 칸). 두께는 부식 마진을 뺀다.
+    Studio 사본 = utils/sectionSketch.js newSectionDims.
+    """
+    kind = str(kind or "").upper()
+    if kind not in NEW_SECTION_SHAPES:
+        raise ValueError(f"새 단면 종류 {kind or '(없음)'} 는 쓸 수 없습니다. ANGLE, TBAR, FLATBAR 중에서 고르세요.")
+    shape = NEW_SECTION_SHAPES[kind]
+    need = 6 if shape == "I" else 4
+    if str(ref_prop.get("kind") or "").upper() != shape or len(ref_prop.get("dims") or []) < need:
+        raise ValueError(f"참조 부재 단면(PID {ref_prop.get('id')})이 {kind} 와 모양이 달라 유효폭과 갑판 두께를 가져올 수 없습니다.")
+    full = [""] * 6
+    for i in NEW_SECTION_CELLS[kind]:
+        raw = (cells or {}).get(str(i), (cells or {}).get(i))
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"새 단면 {i}번 칸 값 {raw!r} 가 숫자가 아닙니다.") from None
+        if not value > 0:
+            raise ValueError(f"새 단면 {i}번 칸 값은 0 보다 커야 합니다.")
+        full[i] = str(value)
+    return _new_dims({"kind": kind, "cells": full}, ref_prop, full, corrosion)
+
+
+def apply_new_sections(data: dict, intents: list[dict], out_dir: str) -> list[dict]:
+    """addElement.params.newSection 마다 새 PBEAML 을 data["properties"] 에 넣고(같은 치수면 그 PID) propertyId 로 바꾼 intents 사본.
+
+    참조 부재가 분할 조각이나 다른 새 부재여도 bridge 적용 순서(분할 → 추가)를 따라 원래 단면을 찾는다.
+    Studio 가 보낸 newSection.dims 는 화면용이라 쓰지 않고 여기서 다시 계산한다(부식 마진은 서버 기록).
+    """
+    import copy
+
+    if not any(i.get("kind") == "addElement" and (i.get("params") or {}).get("newSection") for i in intents):
+        return intents
+    out = copy.deepcopy(intents)
+    corrosion = corrosion_mm(out_dir)
+    elements = {e.get("id"): e for e in data.get("elements") or []}
+    props = {p.get("id"): p for p in data.get("properties") or []}
+    split_parent = {int(i["params"]["newElementId"]): int(i["params"]["elementId"]) for i in out
+                    if i.get("kind") == "splitElement" and (i.get("params") or {}).get("newElementId") is not None
+                    and (i.get("params") or {}).get("elementId") is not None}
+    added = {int(i["params"]["elementId"]): i["params"] for i in out
+             if i.get("kind") == "addElement" and (i.get("params") or {}).get("elementId") is not None}
+
+    def prop_of(eid, seen=()):
+        if eid in elements:
+            return elements[eid].get("propertyId")
+        if eid in seen:
+            return None
+        if eid in split_parent:
+            return prop_of(split_parent[eid], seen + (eid,))
+        if eid in added:
+            p = added[eid]
+            return p.get("propertyId") if p.get("propertyId") is not None else prop_of(p.get("refElementId"), seen + (eid,))
+        return None
+
+    for intent in out:
+        params = intent.get("params") or {}
+        section = params.get("newSection")
+        if intent.get("kind") != "addElement" or not section:
+            continue
+        try:
+            ref_id = int(params.get("refElementId"))
+        except (TypeError, ValueError):
+            raise ValueError("새 단면: 참조 부재 번호가 없습니다.") from None
+        ref_pid = prop_of(ref_id)
+        ref_prop = props.get(ref_pid)
+        if ref_prop is None:
+            raise ValueError(f"새 단면: 참조 부재 E{params.get('refElementId')} 의 단면을 찾지 못했습니다.")
+        dims = new_section_dims(section.get("kind"), section.get("cells") or {}, ref_prop, corrosion)
+        params["propertyId"] = _find_or_add_property(data, ref_prop, dims)
+        props = {p.get("id"): p for p in data.get("properties") or []}
+    return out
+
+
 def is_row_edit(intent: dict) -> bool:
     return isinstance(intent, dict) and intent.get("kind") == INTENT_KIND
 
 
-def apply_row_edits(edited: dict, intents: list[dict], out_dir: str) -> dict:
+def apply_row_edits(edited: dict, intents: list[dict], out_dir: str, removed_ids=frozenset(),
+                    removed_pids: dict | None = None) -> dict:
     """edited 모델에 행 편집을 반영한다. 입력이 잘못되면 ValueError(사유는 사용자에게 보인다).
 
+    removed_ids = 같은 편집에서 지운 요소(부재 삭제, 그룹 삭제). 행의 부재를 모두 지웠으면 그 행 편집은
+    할 일이 없으므로 건너뛴다(2026-12-09 — 예전에는 '부재가 남아 있지 않습니다' 400 으로 막혔다).
+    removed_pids = 지운 원본 요소의 단면 번호. 원래 부재를 지워도 나눈 조각이 남으면 조각이 행 편집을 따라간다.
     반환: {"rows": 적용한 행 수, "gradeOverrides": {요소 번호: [등급 칸들]},
-           "skippedElements": 다른 행 단면이라 크기를 안 바꾼 요소 수}
+           "skippedElements": 다른 행 단면이라 크기를 안 바꾼 요소 수, "deletedRows": 부재를 모두 지워 건너뛴 행 수}
     """
     rows = read_csv_rows(os.path.dirname(os.path.normpath(out_dir)))
     by_line = _elements_by_line(out_dir)
@@ -242,6 +329,7 @@ def apply_row_edits(edited: dict, intents: list[dict], out_dir: str) -> dict:
     props = {p.get("id"): p for p in edited.get("properties") or []}
     overrides: dict[str, list[str]] = {}
     skipped = 0
+    deleted_rows = 0
 
     for intent in intents:
         params = intent.get("params") or {}
@@ -270,7 +358,22 @@ def apply_row_edits(edited: dict, intents: list[dict], out_dir: str) -> dict:
             size_changed = size_changed or value != float(row["cells"][index])
         grade_changed = any(cells[c] != row["cells"][c].strip() for c in grade_cells)
 
-        targets = [eid for eid in by_line.get(line, []) if eid in elements]
+        line_ids = by_line.get(line, [])
+        targets = [eid for eid in line_ids if eid in elements]
+        # 원래 부재를 지워도 그 부재를 나눈 조각(같은 단면)은 남는다 — 조각이 이 행을 따라가야 한다.
+        # 건너뛰면 조각이 옛 단면, 옛 등급으로 조용히 해석된다(커밋 전 리뷰 2026-12-09).
+        # 참조로 만든 새 부재(addedFrom)는 따로 선 부재라 따라가지 않는다.
+        gone = {eid for eid in line_ids if eid in removed_ids}
+        if gone:
+            for eid, el in elements.items():
+                origin = el.get("originElementId")
+                if (eid not in targets and origin in gone and el.get("splitOf") is not None
+                        and el.get("addedFrom") is None
+                        and el.get("propertyId") == (removed_pids or {}).get(origin)):
+                    targets.append(eid)
+        if not targets and line_ids and all(eid in removed_ids for eid in line_ids):
+            deleted_rows += 1
+            continue
         if not targets:
             raise ValueError(f"CSV {line}행의 부재가 모델에 남아 있지 않습니다.")
         # 같은 단면으로 복제한 보강 부재와 부재 나누기 조각(splitOf, 2026-11-12)은 원본을 따라간다.
@@ -304,7 +407,8 @@ def apply_row_edits(edited: dict, intents: list[dict], out_dir: str) -> dict:
             for eid in targets:
                 overrides[str(eid)] = grades
 
-    return {"rows": len(intents), "gradeOverrides": overrides, "skippedElements": skipped}
+    return {"rows": len(intents) - deleted_rows, "gradeOverrides": overrides, "skippedElements": skipped,
+            "deletedRows": deleted_rows}
 
 
 def _member_grades(out_dir: str) -> dict[int, list[str]]:

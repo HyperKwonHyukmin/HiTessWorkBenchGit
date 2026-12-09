@@ -119,3 +119,59 @@ def test_studio_numbers_win_over_bridge_numbers():
                      {"kind": "addElement", "params": {"elementId": 21, "startNode": 2, "endNode": 3, "refElementId": 10}})
     ids = sorted(e["id"] for e in data["elements"])
     assert 21 in ids and len(ids) == len(set(ids)) == 3
+
+
+# ── 부재 삭제(deleteElement, 2026-12-09 MF 현업 요청) ─────────────────────────────────
+
+def _chain():
+    """1 —E10— 2 —E11— 3, 3 에 하중, E12 = E10 의 보강 복제(같은 두 노드)."""
+    m = _model()
+    m["nodes"] = [{"id": 1, "x": 0, "y": 0, "z": 0}, {"id": 2, "x": 1000, "y": 0, "z": 0}, {"id": 3, "x": 2000, "y": 0, "z": 0}]
+    m["elements"] = [
+        {"id": 10, "type": "CBEAM", "startNode": 1, "endNode": 2, "propertyId": 7, "orientation": [0, 0, 1]},
+        {"id": 11, "type": "CBEAM", "startNode": 2, "endNode": 3, "propertyId": 7, "orientation": [0, 0, 1]},
+        {"id": 12, "type": "CBEAM", "startNode": 1, "endNode": 2, "propertyId": 8, "orientation": [0, 0, 1], "reinforceOf": 10},
+    ]
+    m["rigids"] = []
+    m["spcs"] = [{"nodeId": 1, "components": "123456"}]
+    m["deck"] = {"passthroughBulk": ["FORCE       1001       3        1000.      0.      0.      1."]}
+    return m
+
+
+def test_delete_element_removes_clone_and_orphan_end_node():
+    data, summary = _apply(_chain(), {"kind": "deleteElement", "params": {"elementIds": [10]}})
+    assert sorted(e["id"] for e in data["elements"]) == [11], "보강 복제 E12 도 함께 지워진다"
+    assert sorted(n["id"] for n in data["nodes"]) == [2, 3], "어디에도 안 걸린 N1 은 지우고 N2 는 E11 이 쓰므로 남긴다"
+    assert data["spcs"] == [], "지운 노드의 구속도 함께 없어진다"
+    assert sorted(summary["deletedElements"]) == [10, 12]
+
+
+def test_delete_element_stops_when_loaded_node_would_be_orphaned():
+    with pytest.raises(SystemExit, match="N3"):
+        _apply(_chain(), {"kind": "deleteElement", "params": {"elementIds": [11]}})
+
+
+def test_delete_element_refuses_unknown_or_empty():
+    with pytest.raises(SystemExit, match="E99"):
+        _apply(_chain(), {"kind": "deleteElement", "params": {"elementIds": [99]}})
+    with pytest.raises(SystemExit, match="elementIds"):
+        _apply(_chain(), {"kind": "deleteElement", "params": {"elementIds": []}})
+
+
+def test_delete_split_piece_keeps_other_piece():
+    data, _ = _apply(_model(),
+                     {"kind": "splitElement", "params": {"elementId": 10, "newNodeId": 100, "newElementId": 101, "ratio": 0.5}},
+                     {"kind": "deleteElement", "params": {"elementIds": [101]}})
+    assert [e["id"] for e in data["elements"]] == [10]
+    assert all(n["id"] != 2 for n in data["nodes"]), "조각 끝의 N2 는 고아가 되어 지워진다"
+    assert any(n["id"] == 100 for n in data["nodes"]), "남은 조각 E10 이 N100 을 쓴다"
+
+
+def test_deck_load_node_ids_reads_fixed_free_and_large_field():
+    data = {"deck": {"passthroughBulk": [
+        "FORCE       1001     213        1000.      0.      0.      1.",
+        "MOMENT,1002,214,0,5.,1.,0.,0.",
+        "FORCE*              1003             215",
+        "SPC            1       9  123456",
+    ]}}
+    assert nb.deck_load_node_ids(data) == {213, 214, 215}

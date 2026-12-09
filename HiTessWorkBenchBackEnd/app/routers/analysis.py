@@ -39,7 +39,7 @@ from ..services.hpscr_service import task_execute_hpscr
 from ..services.groupmoduleunit_service import task_execute_groupmoduleunit
 from ..services.bdf_deck_check import apply_deck_fixes_lines, read_deck_lines
 from ..services.mooring_row_edit import (
-    EVIDENCE_FILE, annotate_row_sections, apply_row_edits, corrosion_info, is_row_edit, new_member_grade_overrides,
+    EVIDENCE_FILE, annotate_row_sections, apply_new_sections, apply_row_edits, corrosion_info, is_row_edit, new_member_grade_overrides,
     read_csv_lines, read_csv_rows,
     write_grade_overrides,
 )
@@ -4952,6 +4952,9 @@ async def apply_mooring_fitting_edit(
     try:
         original_text = _Path(bdf_path).read_text(encoding="utf-8", errors="replace")
         bdf_text = _build_solvable_edited_bdf(original_text, edited)
+    except EditRemovesLoadError as e:   # 편집이 하중 노드를 없앤 경우 — 사용자가 고칠 수 있는 문제(2026-12-09)
+        logger.warning("[mooring apply-edit] 하중 노드 제거로 멈춤: %s", e)
+        raise HTTPException(status_code=400, detail=f"BDF 생성 실패: {e}")
     except Exception as e:
         logger.exception("[mooring apply-edit] solvable BDF 생성 실패")
         raise HTTPException(status_code=500, detail=f"BDF 생성 실패: {e}")
@@ -5185,6 +5188,11 @@ _SOLVE_SINGLE_NODE_CARDS = {"FORCE", "FORCE1", "FORCE2", "MOMENT", "MOMENT1", "M
 _PID_AT_FIELD2 = {"CBEAM", "CBAR", "CROD", "CTUBE", "CBEND", "CBUSH"}
 
 
+class EditRemovesLoadError(ValueError):
+    """편집이 하중 노드를 없애 하중이 해석에서 빠지게 되는 경우 — 사용자가 고칠 문제라 400(2026-12-09).
+    그 밖의 ValueError 는 코드 결함 신호라 500 + traceback 으로 남긴다(커밋 전 리뷰)."""
+
+
 def _build_solvable_edited_bdf(original_bdf_text: str, edited: dict) -> str:
     """원본 solvable BDF 에 편집(edited model)을 텍스트 수준으로 반영해 solvable deck 을 만든다.
 
@@ -5311,6 +5319,14 @@ def _build_solvable_edited_bdf(original_bdf_text: str, edited: dict) -> str:
                 continue
             if gid is None or gid in surv_nodes:
                 out.extend(block)
+                continue
+            # 하중 카드가 편집으로 없어진 노드를 가리키면 조용히 빼지 않고 멈춘다 — 빼면 판정이 가벼워진다
+            # (2026-12-09 부재 삭제 도입 때. 구속 SPC 는 노드와 함께 없어져도 하중이 줄지 않으므로 뺀다).
+            if name not in ("SPC", "SPCD"):
+                raise EditRemovesLoadError(
+                    f"편집으로 하중이 걸린 노드 N{gid} 가 모델에서 없어져 {name} 하중이 해석에서 빠지게 됩니다. "
+                    "그 노드를 지운 수정(부재 삭제, 그룹 삭제, RBE 삭제)을 확인하세요."
+                )
             continue
         out.extend(block)                    # 그 외 verbatim
 
@@ -5403,6 +5419,30 @@ def _build_solvable_edited_bdf(original_bdf_text: str, edited: dict) -> str:
     return "\n".join([*header, *out, "ENDDATA"]) + "\n"
 
 
+def _record_edit_history(edited: dict, model_edits: list, summary: dict, base_ids=None) -> None:
+    """보고서 1.2 Scope 가 새 단면 부재와 지운 부재를 밝히게 편집 모델에 남긴다(2026-12-09).
+
+    엔진 ReportDataCollector.ReadUserMembers 가 mooring_solve.model.json 의 부재 sectionKind 와
+    맨 위 deletedElements 를 읽는다. 원본 모델(편집 없음)은 건드리지 않는다.
+    base_ids 가 있으면 지운 부재는 원본 모델 부재만 남긴다 — 같은 편집에서 넣고 지운 새 부재나
+    보강 복제는 입력 CSV 에 없던 번호라 보고서에 '지운 부재'로 쓰면 안 된다(커밋 전 리뷰 2026-12-09).
+    """
+    kinds = {}
+    for i in model_edits:
+        p = i.get("params") or {}
+        ns = p.get("newSection")
+        if i.get("kind") == "addElement" and isinstance(ns, dict) and ns.get("kind") and p.get("elementId") is not None:
+            kinds[int(p["elementId"])] = str(ns["kind"]).upper()
+    for e in edited.get("elements") or []:
+        k = kinds.get(e.get("id"))
+        if k:
+            e["sectionKind"] = k
+    deleted = sorted({int(x) for x in (summary.get("deletedElements") or [])
+                      if base_ids is None or int(x) in base_ids})
+    if deleted:
+        edited["deletedElements"] = deleted
+
+
 def _apply_mooring_edits(base_data: dict, intents: list, out_dir: str) -> tuple[dict, dict, dict]:
     """편집 intent 적용. 모델 편집은 nastran_bridge, CSV 행 편집은 mooring_row_edit 가 맡는다.
 
@@ -5418,13 +5458,21 @@ def _apply_mooring_edits(base_data: dict, intents: list, out_dir: str) -> tuple[
     if any(i.get("kind") in ("splitElement", "addElement") for i in model_edits) \
             and not hasattr(_nb, "split_element_from_params"):
         raise ValueError("부재 분할·부재 추가는 새 nastran_bridge.py 가 필요합니다. 서버 InHouse 파일을 교체해야 합니다(bridge 교체 필요).")
+    if any(i.get("kind") == "deleteElement" for i in model_edits) and not hasattr(_nb, "delete_elements_from_params"):
+        raise ValueError("부재 삭제는 새 nastran_bridge.py 가 필요합니다. 서버 InHouse 파일을 교체해야 합니다(bridge 교체 필요).")
 
     edited, summary = base_data, {"applied": 0}
     base_ids = {e.get("id") for e in base_data.get("elements") or []}
+    # 새 단면으로 부재 추가(2026-12-09) — 새 PBEAML 을 먼저 넣고 propertyId 로 바꿔 bridge 에 넘긴다.
+    if any(i.get("kind") == "addElement" and (i.get("params") or {}).get("newSection") for i in model_edits):
+        base_data = _copy.deepcopy(base_data)
+        model_edits = apply_new_sections(base_data, model_edits, out_dir)
+        edited = base_data
     if model_edits:
         edited, summary = _nb.apply_edit_json(
             _copy.deepcopy(base_data), {"schemaVersion": "1.0", "intents": model_edits}
         )
+    _record_edit_history(edited, model_edits, summary, base_ids)
     # 부재 나누기 조각·새 부재의 등급(엔진 재질표에 없는 번호) — 행 편집 등급이 있으면 그쪽이 이긴다.
     overrides = new_member_grade_overrides(edited, base_ids, model_edits, out_dir)
     if not row_edits:
@@ -5432,10 +5480,13 @@ def _apply_mooring_edits(base_data: dict, intents: list, out_dir: str) -> tuple[
 
     if edited is base_data:
         edited = _copy.deepcopy(base_data)
-    row_summary = apply_row_edits(edited, row_edits, out_dir)
+    removed = base_ids - {e.get("id") for e in edited.get("elements") or []}
+    removed_pids = {e.get("id"): e.get("propertyId") for e in base_data.get("elements") or [] if e.get("id") in removed}
+    row_summary = apply_row_edits(edited, row_edits, out_dir, removed, removed_pids)
     summary["applied"] = summary.get("applied", 0) + row_summary["rows"]
     summary["csvRows"] = row_summary["rows"]
     summary["csvRowSkippedElements"] = row_summary["skippedElements"]
+    summary["csvRowsDeleted"] = row_summary.get("deletedRows", 0)
     return edited, summary, {**overrides, **row_summary["gradeOverrides"]}
 
 
@@ -5514,6 +5565,9 @@ async def solve_mooring_fitting(
     try:
         original_text = _Path(bdf_path).read_text(encoding="utf-8", errors="replace")
         solve_bdf_text = _build_solvable_edited_bdf(original_text, edited)
+    except EditRemovesLoadError as e:   # 편집이 하중 노드를 없앤 경우 — 사용자가 고칠 수 있는 문제(2026-12-09)
+        logger.warning("[mooring solve] 하중 노드 제거로 멈춤: %s", e)
+        raise HTTPException(status_code=400, detail=f"solvable BDF 생성 실패: {e}")
     except Exception as e:
         logger.exception("[mooring solve] solvable BDF 생성 실패")
         raise HTTPException(status_code=500, detail=f"solvable BDF 생성 실패: {e}")

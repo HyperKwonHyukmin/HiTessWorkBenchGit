@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
+from app.services import mooring_row_edit as mrs
 
 # analysis import 가 WorkBenchSubModule/Nastran_bridge 를 sys.path 에 추가 → 그 뒤 nastran_bridge import.
 from app.routers import analysis as _an
@@ -370,3 +371,80 @@ def test_new_member_survives_deleted_intermediate_piece(tmp_path):
     lines = _an._build_solvable_edited_bdf(bdf_path.read_text(encoding="utf-8"), edited).splitlines()
     added = _beam(lines, 61)
     assert added[24:32].strip() == "50" and added[32:40].strip() == "3"
+
+
+def test_delete_element_reaches_solvable_deck(tmp_path):
+    """부재 삭제(2026-12-09): 지운 요소와 고아 노드는 해석 deck 에서 빠지고 남은 하중과 구속은 그대로다."""
+    bdf_path = tmp_path / "STAGE_07_FinalValidation.bdf"
+    _write_minimal_bdf(bdf_path)
+    base = _nb.convert_bdf(bdf_path)
+    edited, _ = _nb.apply_edit_json(base, {"schemaVersion": "1.0", "intents": [
+        {"id": "d", "kind": "deleteElement", "params": {"elementIds": [2]}}]})
+    deck = _an._build_solvable_edited_bdf(bdf_path.read_text(encoding="utf-8"), edited)
+    beams = [ln for ln in deck.splitlines() if ln.startswith("CBEAM")]
+    assert [_eid(ln) for ln in beams] == ["1"]
+    assert any(ln.startswith("FORCE") for ln in deck.splitlines())
+
+
+def test_deck_stops_when_edit_removes_loaded_node(tmp_path):
+    """하중 노드가 편집으로 없어지면 하중을 조용히 빼지 않고 멈춘다(그룹 삭제에도 해당)."""
+    bdf_path = tmp_path / "STAGE_07_FinalValidation.bdf"
+    _write_minimal_bdf(bdf_path)
+    base = _nb.convert_bdf(bdf_path)
+    edited = dict(base, nodes=[n for n in base["nodes"] if n["id"] != 2],
+                  elements=[e for e in base["elements"] if 2 not in (e.get("startNode"), e.get("endNode"))])
+    with pytest.raises(_an.EditRemovesLoadError, match="N2"):
+        _an._build_solvable_edited_bdf(bdf_path.read_text(encoding="utf-8"), edited)
+
+
+def test_new_section_member_reaches_deck_as_new_pbeaml(tmp_path, monkeypatch):
+    """새 단면 부재(2026-12-09): _apply_mooring_edits 가 새 PBEAML 을 만들고 해석 deck 에 그 카드와 CBEAM 이 나간다."""
+    bdf_path = tmp_path / "STAGE_07_FinalValidation.bdf"
+    lines = [
+        "SOL 101", "CEND", "SPC = 1", "LOAD = 1", "SUBCASE 1", "  LABEL = unit", "BEGIN BULK",
+        _card("MAT1", 100, 210000.0, "", 0.3),
+        _card("PBEAML", 10, 100, "", "I"), _card("", 263.0, 90.0, 850.0, 8.0, 13.0, 13.0),
+        _card("GRID", 1, "", 0.0, 0.0, 0.0), _card("GRID", 2, "", 1000.0, 0.0, 0.0), _card("GRID", 3, "", 1000.0, 1000.0, 0.0),
+        _card("CBEAM", 1, 10, 1, 2, 0.0, 0.0, 1.0),
+        _card("FORCE", 1, 2, 0, 1000.0, 1.0, 0.0, 0.0), _card("SPC", 1, 1, 123456, 0.0), "ENDDATA",
+    ]
+    bdf_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    base = _nb.convert_bdf(bdf_path)
+    assert any(p.get("kind") == "I" and len(p.get("dims") or []) == 6 for p in base["properties"]), base["properties"]
+    monkeypatch.setattr(mrs, "corrosion_mm", lambda _d: 0.0)
+    edited, _, grades = _an._apply_mooring_edits(base, [{"id": 1, "kind": "addElement", "params": {
+        "elementId": 50, "startNode": 2, "endNode": 3, "refElementId": 1, "grades": ["AH"],
+        "newSection": {"kind": "TBAR", "cells": {"2": "300", "3": "11", "4": "100", "5": "16"}}}}], str(tmp_path))
+    new = next(e for e in edited["elements"] if e["id"] == 50)
+    assert new["propertyId"] != 10
+    deck = _an._build_solvable_edited_bdf(bdf_path.read_text(encoding="utf-8"), edited)
+    out = deck.splitlines()
+    k = next(i for i, ln in enumerate(out) if ln.startswith("PBEAML") and ln[8:16].strip() == str(new["propertyId"]))
+    assert [float(v) for v in _fields(out[k + 1])[:6]] == [313.0, 100.0, 850.0, 11.0, 16.0, 13.0]
+    assert any(ln.startswith("CBEAM") and _eid(ln) == "50" and _pid(ln) == str(new["propertyId"]) for ln in out)
+    assert grades.get("50") == ["AH"]
+    assert new["sectionKind"] == "TBAR"   # 보고서 Scope 가 '새 단면 부재'로 밝히게(엔진 ReadUserMembers)
+    assert "sectionKind" not in next(e for e in edited["elements"] if e["id"] == 1)
+
+
+def test_edit_history_records_deleted_elements_for_report(tmp_path):
+    """부재 삭제(2026-12-09): 편집 모델 맨 위 deletedElements 에 지운 부재가 남아 보고서 Scope 가 밝힌다."""
+    bdf_path = tmp_path / "STAGE_07_FinalValidation.bdf"
+    _write_minimal_bdf(bdf_path)
+    base = _nb.convert_bdf(bdf_path)
+    edited, summary, _ = _an._apply_mooring_edits(base, [
+        {"id": "d", "kind": "deleteElement", "params": {"elementIds": [2]}}], str(tmp_path))
+    assert edited["deletedElements"] == [2]
+    assert summary["deletedElements"] == [2]
+    plain, _, _ = _an._apply_mooring_edits(_nb.convert_bdf(bdf_path), [], str(tmp_path))
+    assert "deletedElements" not in plain
+
+
+def test_edit_history_keeps_only_base_members_as_deleted():
+    """같은 편집에서 넣고 지운 새 부재(입력 CSV 에 없던 번호)는 보고서 '지운 부재'에 넣지 않는다(커밋 전 리뷰)."""
+    edited = {"elements": [{"id": 1}]}
+    _an._record_edit_history(edited, [], {"deletedElements": [2, 900004]}, base_ids={1, 2})
+    assert edited["deletedElements"] == [2]
+    only_new = {"elements": [{"id": 1}]}
+    _an._record_edit_history(only_new, [], {"deletedElements": [900004]}, base_ids={1, 2})
+    assert "deletedElements" not in only_new
