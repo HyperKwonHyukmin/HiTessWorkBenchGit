@@ -135,5 +135,6 @@ CalcVerify 끝에 `Sn_Top,Sn_Bottom` 이 붙었다. 이 칸이 없는 옛 결과
   - 1단계 앵글 그림(Studio 0.1.100, 70 로컬만, 미커밋): 원인 추적 결과 엔진 `AngleToIBeam` 이 면재 가운데 I 로 만들고 그림이 그대로 그렸다(판정값은 같음, 계획 문서 '3번 문의 추적 결과'). `sketchModel(prop, rowKind)` 에 `faceSide`, ANGLE 이면 `SectionSketch` 가 면재를 웹 한쪽으로 그리고 안내 한 줄(`ANGLE_SKETCH_NOTE`), 정보 패널 제목 '앵글 (갑판 + 웹 + 한쪽 면재)' + '해석 I'. 3D 는 그대로. 확인: Studio 시험 86, lint, 빌드, SSR 렌더 캡처(정보 패널과 단면 편집 그림). WorkBench 앱 안 화면은 확인 안 함.
   - 2단계 부재 삭제, 3단계 새 단면 부재 추가(Studio 0.1.102, 2026-12-09 커밋과 공개 표 반영): 결과와 계획과 다른 점은 계획 문서 각 단계의 '구현 결과'. 145 반영 = bridge 와 엔진 exe 수동 교체(`InHouseProgram/NastranBridge/nastran_bridge.py`, `InHouseProgram/MooringFitting/MooringFitting.exe`) → ⟳ Update → 재시작. 옛 bridge 면 부재 삭제를 서버가 거절한다(조용히 건너뛰지 않음).
   - 커밋 전 리뷰로 고친 것(0.1.102): 원래 부재를 나눈 뒤 원래 쪽만 지우면 남은 조각이 행 편집을 따라간다(`apply_row_edits` 의 `removed_pids`, Studio 구조 CSV 표도 '일부 지움'). 수정 내역에서 지운 원래 RBE 는 부재 삭제의 고아 노드 판정에서 뺀다(`liveRigids`). 보고서 '지운 부재'는 원본 모델 부재만.
-  - 남은 확인: 하중 노드가 든 분리 그룹을 지우면 이제 해석 때 400 으로 막힌다(예전에는 하중이 조용히 빠짐). Studio 그룹 삭제 도구에는 미리 경고가 없다.
+  - 145 상태(2026-12-09 15:11 확인): ⟳ Update 됨, 145 가 Studio 0.1.102 와 안내 2건(`2026-12-09-mf-delete-member`, `2026-12-09-mf-new-section-member`)을 내줌. bridge 와 엔진 exe 교체, 재시작 여부는 원격으로 확인 못 함. 게시판 #7 답변 초안 저장, 안내 2건 연결함. [답변 등록]은 사용자 몫(교체 확인 뒤).
+  - 남은 확인: 하중 노드가 든 분리 그룹을 지우면 이제 해석 때 400 으로 막힌다(예전에는 하중이 조용히 빠짐). Studio 그룹 삭제 도구에는 미리 경고가 없다. 0.1.102 화면은 눈으로 확인 안 함(시험만).
   - 함정: 해석 BDF 는 하중 카드가 없어진 노드를 가리키면 400 으로 멈춘다(예전에는 하중을 조용히 뺐다). 엔진 `solve-bdf` 결과의 `propertyId` 는 엔진 내부 번호라 BDF PID 와 다르다. 새 단면 PID 는 보고서 이름표에 종류가 안 붙는다(엔진 미변경).
