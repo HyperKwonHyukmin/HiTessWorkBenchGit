@@ -58,6 +58,26 @@
   (잠긴 파일 409 · 폴더 404 · 기록은 열린 뒤). **145 반영(⟳ Update) 후 실제로 풀리는지 확인 안 함.**
   exe 모드 때도 보고서가 감싸졌는지(= 소스 모드 전환 탓인지)는 미확정 — 오늘 이전 145 이중관 작업 폴더의 xlsx 머리가 `PK` 면 소스 모드(python.exe 저장) 탓이다.
 
+### 3D 결과 뷰어 — PipeViewer3D (2026-12-09)
+
+- All Load Cases 탭에서 해석이 끝나면 보고서 다운로드 아래 **'3D 결과 뷰어'** 버튼이 켜진다(조건은 보고서 버튼과 같음: `psaReportPath` 있음, 해석 중 아님). 누르면 서버가 HTML 을 만들고 WorkBench 가 별도 창에 띄운다. 사용자 PC 에 받는 것은 없다(Studio 처럼 zip 설치 아님).
+- 뷰어 원본 PipeViewer3D 0.3.0 은 **외부 연구원 소유라 고치지 않는다**. `InHouseProgram/DoublePipe/PipeViewer3D/` 에 원본 그대로(git 밖, 145 수동 복사), 새 판이 오면 폴더째 덮어쓴다. 감싸는 곳은 어댑터 `InHouseAdapters/doublepipe_psa/pipeviewer_entry.py` 하나.
+  - 재질표: 원본은 연구원 저장소 배치(`HERE.parents[1]/Y2025-…/FuelLine_ASME_Code.py`)를 찾아 WorkBench 에서는 물성 칸이 빈다. 어댑터가 PSA 엔진 폴더의 `FuelLine_ASME_Code.py` 로 바꿔 끼운다.
+  - 출력: 원본 `build_html()` 결과를 가로채 작업 폴더 `_pipeviewer/<CSV 이름>_3D.htmldata` 에 쓴다(원본이 쓰는 .html 은 OS 임시 폴더에 두고 지움).
+  - 원본 `main()` 을 그대로 부른다. 연구원이 `main`, `build_html`, `load_material_func` 이름을 바꾸면 어댑터를 같이 고쳐야 한다.
+- 백엔드: `POST /api/doublepipe/psa-viewer {path}` → `services/doublepipe_viewer_service.py`. 경로 검사는 `/psa-model` 과 같은 `_psa_job_dir`.
+  - 입력 CSV = 짝 `.inp` 가 있는 CSV → `_Y-15000.csv` → CSV 가 하나뿐일 때.
+  - Python = `DOUBLEPIPE_VIEWER_PYTHON` → `DOUBLEPIPE_PSA_PYTHON`(145 운영 중) → `InHouseProgram/DoublePipe/PSA_Python38` → 70 `outputs/PSA_Python38`. numpy 만 필요. 120초 제한(`DOUBLEPIPE_VIEWER_TIMEOUT`).
+  - 저장해 둔 HTML 은 뷰어 원본, 어댑터, 재질표(지문)와 입력(LC 결과 파일 목록, CSV, 기본 inp, 보고서 xlsx 의 크기와 시각)이 그대로일 때만 다시 쓴다.
+  - 종료 코드 2 → 422(뷰어의 `[오류]` 줄), 그 밖 → 500, 시간 초과 → 504, 결과 머리가 HTML 이 아니면 500(DRM 의심). 뷰어의 `[경고]`(위치 일치율 낮음 등)는 응답 `warnings` 로 화면 로그와 토스트에 띄운다. 실행 기록 `_pipeviewer/pipeviewer.log`.
+- Electron: `electron/pipe-viewer-window.js`, IPC `pipeViewer:open({key, title, html})`(본체 창에서만). HTML 을 디스크에 쓰지 않고 메모리에 두고 전용 스킴 `hitess-pv://`(persist 세션 `pipe-viewer`)로 띄운다(data: URL 은 2 MB 한도라 큰 모델이 안 열림, C: 에 쓰면 DRM 이 감쌀 수 있음).
+  - 창은 sandbox, preload 없음, CSP `connect-src 'none'`(외부 통신 없음), 새 창과 다른 주소 이동 막음. 같은 작업이면 창 재사용, 본체가 닫히거나 로그아웃하면 함께 닫힌다(`pipeViewer:closeAll`, 공용 PC 에서 앞사람 결과가 남지 않게).
+  - ⚠ `protocol.registerSchemesAsPrivileged` 는 앱에서 한 번만 부를 수 있다. 다른 스킴이 필요해지면 `registerPipeViewerScheme` 의 목록에 합친다.
+  - ⚠ 브라우저 새 탭(Blob 주소)으로 대신 열지 않는다. Blob 문서는 본체와 출처가 같아 뷰어 HTML 이 본체 로그인 정보에 닿을 수 있다(원본 뷰어가 CSV 글자를 그대로 `innerHTML` 에 넣음). 옛 exe 나 브라우저는 업데이트 안내만 한다.
+- 확인(2026-12-09, 70): 70 에 Abaqus 가 없어 진짜 결과 폴더가 없다. 연구원 샘플 `H3445_해석결과_3D.html` 에 담긴 결과로 엔진 모양의 가짜 작업 폴더(29 LC)를 만들어 어댑터 → 서비스 → Electron 26 과 40 창까지 실행했다(첫 생성 0.65초, 다시 열기 0.01초, L28 101.1% 가 원본 샘플과 같음, 외부 fetch 가 CSP 로 막힘). WorkBench 화면의 버튼은 눈으로 확인 안 함. 145 실제 작업 폴더로는 확인 안 함.
+- 배포: 145 에 `InHouseProgram/DoublePipe/PipeViewer3D/` 폴더 복사(`.py`, `assets`) → `git pull` + 백엔드 재시작 → WorkBench 새 exe(프론트와 Electron 변경). 145 는 `DOUBLEPIPE_PSA_PYTHON` 이 있어 Python 설정은 따로 필요 없다.
+- 연구원 확인요청 문서(`PipeViewer3D_서버개발자_확인요청.md`) §6 에 줄 답: 1번 exe 패키징 불필요(`PSA_Python38` 소스 실행), 3번 다운로드가 아니라 WorkBench 별도 창, 9번 해석이 끝난 작업 폴더를 그대로 씀.
+
 ### PIPING ISOMETRIC DRAWING (FOR MAKER) — PipeISO.exe (2026-12-02)
 
 - 1단계(Design Inner Support) 화면, 실행 버튼 바로 위. **업로드한 외관 CSV** 를 그대로 넘긴다(사용자 결정, Inner Support 실행 전에도 누를 수 있음).

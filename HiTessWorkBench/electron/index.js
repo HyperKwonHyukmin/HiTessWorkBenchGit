@@ -1,4 +1,4 @@
-const { app, BrowserWindow, screen, ipcMain, shell, session, dialog, net, safeStorage } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, shell, session, dialog, net, safeStorage, protocol } = require("electron");
 const path    = require("path");
 const fs      = require("fs");
 const http    = require("http");
@@ -15,6 +15,7 @@ const logbookBridge = require("./logbook-bridge");
 const { externalAppBinding, redirectIntoExternalApp } = require("./external-app-paths");
 const clientTelemetry = require("./client-telemetry");
 const { registerVideoWindow } = require("./video-window");
+const { registerPipeViewerScheme, registerPipeViewerWindow } = require("./pipe-viewer-window");
 const { requestWindowsLogin } = require("./windows-login");
 const deviceLogin = require("./device-login");
 const { installCertificatePinning, serverFetch, secureServerUrl, DEV_PINS } = require("./server-pins");
@@ -27,6 +28,8 @@ const resultBundle = require("./result-bundle");
 // 패키징 여부와 무관하게 일관된 브랜드명을 강제 설정한다.
 // userData 폴더 경로(viewers 캐시 등)도 이 이름을 따라 결정됨.
 app.setName("HiTESS WorkBench");
+// 이중관 PSA 3D 결과 뷰어 창의 전용 스킴(hitess-pv://) — 앱 ready 전에 등록해야 한다.
+registerPipeViewerScheme(protocol);
 
 let mainWindow;
 
@@ -143,6 +146,8 @@ function createWindow() {
     appWindows.clear();
     // 영상 창도 닫는다 — 남으면 앱이 종료되지 않고 워터마크(앞사람 이름)가 화면에 남는다
     videoWindowControl.closeVideoWindow();
+    // 이중관 PSA 3D 결과 뷰어 창도 닫는다(같은 이유)
+    pipeViewerControl.closeAllPipeViewerWindows();
   });
 }
 
@@ -341,6 +346,13 @@ ipcMain.handle("open-app-window", async (_e, payload = {}) => {
 // HiTESS 소개 영상 전용 창(녹화 방지·다운로드 차단·워터마크) — video-window.js
 const videoWindowControl = registerVideoWindow({
   app, BrowserWindow, ipcMain, session, screen,
+  getMainWindow: () => mainWindow,
+  iconPath: path.join(__dirname, "icon.ico"),
+});
+
+// 이중관 PSA 3D 결과 뷰어(서버가 만든 PipeViewer3D HTML)를 별도 창으로. payload = { key, title, html }
+const pipeViewerControl = registerPipeViewerWindow({
+  BrowserWindow, ipcMain, session, screen,
   getMainWindow: () => mainWindow,
   iconPath: path.join(__dirname, "icon.ico"),
 });

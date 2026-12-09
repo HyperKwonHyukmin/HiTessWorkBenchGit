@@ -17,6 +17,7 @@ from ..services.doublepipe_modeshape_service import (
 from ..services.doublepipe_inp_model import load_job_inp_model
 from ..services.doublepipe_iso_service import generate_pipe_iso_pdf
 from ..services.doublepipe_service import generate_inner_pipe_pdf, run_inner_pipe_preview
+from ..services.doublepipe_viewer_service import build_psa_viewer
 from ..services.doublepipe_psa_service import (
     get_active_status,
     get_psa_job,
@@ -88,6 +89,42 @@ def download_sample_csv(current_user: str = Depends(require_auth)):
     )
 
 
+def _psa_job_dir(path: str, current_user: str, db: Session) -> str:
+    """화면이 넘긴 경로(보고서 경로 등)로 PSA 작업 폴더를 찾는다. userConnection 밖과 남의 작업은 막는다."""
+    base = os.path.abspath(_USER_CONNECTION_DIR)
+    target = os.path.abspath(path or "")
+    if not target.startswith(base + os.sep):
+        raise HTTPException(status_code=400, detail="작업 폴더 밖의 경로입니다.")
+    assert_current_user_can_access_path(target, current_user, db, _USER_CONNECTION_DIR)
+    return target if os.path.isdir(target) else os.path.dirname(target)
+
+
+class PsaViewerRequest(BaseModel):
+    path: str
+
+
+@router.post("/psa-viewer")
+def psa_viewer(
+    body: PsaViewerRequest,
+    current_user: str = Depends(require_auth),
+    db: Session = Depends(database.get_db),
+):
+    """Stress Analysis 결과를 PipeViewer3D HTML 로 만들어 돌려준다 — WorkBench 가 별도 창에 띄운다.
+
+    path = 그 작업 폴더 안의 파일(보고서 경로 등). 처음에는 수 초 걸리고, 그 뒤에는 저장해 둔 것을 쓴다.
+    동기 함수라 FastAPI 가 스레드에서 돌린다(외부 실행 동안 이벤트 루프를 막지 않음).
+    """
+    job_dir = _psa_job_dir(body.path, current_user, db)
+    result = build_psa_viewer(job_dir)
+    return {
+        "html": result["html"],
+        "csv": result["csv"],
+        "jobName": os.path.basename(job_dir),
+        "warnings": result["warnings"],
+        "cached": result["cached"],
+    }
+
+
 @router.get("/psa-model")
 def get_psa_model(
     path: str,
@@ -98,12 +135,7 @@ def get_psa_model(
 
     path = 그 작업 폴더 안의 파일(보고서 경로 등). 그 폴더의 <입력 CSV>.inp 를 읽는다.
     """
-    base = os.path.abspath(_USER_CONNECTION_DIR)
-    target = os.path.abspath(path or "")
-    if not target.startswith(base + os.sep):
-        raise HTTPException(status_code=400, detail="작업 폴더 밖의 경로입니다.")
-    assert_current_user_can_access_path(target, current_user, db, _USER_CONNECTION_DIR)
-    job_dir = target if os.path.isdir(target) else os.path.dirname(target)
+    job_dir = _psa_job_dir(path, current_user, db)
     try:
         model = load_job_inp_model(job_dir)
     except ValueError as exc:

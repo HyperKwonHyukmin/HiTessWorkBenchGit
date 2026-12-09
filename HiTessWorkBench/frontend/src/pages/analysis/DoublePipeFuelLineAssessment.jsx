@@ -3,6 +3,7 @@ import axios from 'axios';
 import {
   Activity, ArrowRight, Ban, Box, Check, CheckCircle2, ChevronRight, Clock, Download, FileText, Filter, Info, Loader2, Lock, ListChecks,
   Pipette, Play, RotateCcw, Ruler, Send, ShieldAlert, Sliders, Sparkles, Table2, Terminal, Upload, X, Zap,
+  Orbit,
 } from 'lucide-react';
 import FileBasedPageBanner from '../../components/analysis/FileBasedPageBanner';
 import DoublePipeViewer from '../../components/analysis/DoublePipeViewer';
@@ -16,6 +17,9 @@ import { useNavigation } from '../../contexts/NavigationContext';
 import { useToast } from '../../contexts/ToastContext';
 import { readPsaHint, writePsaHint, clearPsaHint, formatElapsed } from '../../utils/doublePipePsa';
 import { getAuthHeaders } from '../../utils/auth';
+import {
+  canOpenPsaViewer, openPsaViewerWindow, psaViewerTitle, PSA_VIEWER_NEEDS_UPDATE,
+} from '../../utils/doublePipeResultViewer';
 import { useDashboardFileHandoff, useDashboardAutoRun } from '../../utils/dashboardFileHandoff';
 
 const PAGE_KEY = '이중관 구조 연료배관 해석';
@@ -821,6 +825,7 @@ export default function DoublePipeFuelLineAssessment() {
   const [psaAnchor, setPsaAnchor] = useState(null);         // 내 해석 경과 앵커(클라 epoch 초)
   const [psaReportPath, setPsaReportPath] = useState(null); // 완료된 해석의 Report for PSA.xlsx 서버 경로(다운로드용)
   const [reportDownloading, setReportDownloading] = useState(false);
+  const [viewerOpening, setViewerOpening] = useState(false);  // 3D 결과 뷰어 HTML 을 서버에서 만드는 중
   const [lockState, setLockState] = useState(null);         // 남의 해석 점유 중 { anchor } — 페이지 잠금
   const [cancelling, setCancelling] = useState(false);
   // Load Case 선택: 'all'=전체 29개(기본), 'select'=개별 선택. select 모드에서 L17(SUS)은 항상 포함(잠금).
@@ -1107,6 +1112,45 @@ export default function DoublePipeFuelLineAssessment() {
       showToast('보고서 다운로드에 실패했습니다. 서버 연결을 확인하세요.', 'error');
     } finally {
       setReportDownloading(false);
+    }
+  };
+
+  // 완료된 Stress Analysis 결과를 PipeViewer3D(서버에서 HTML 생성)로 별도 창에 띄운다.
+  // 처음에는 서버가 수 초 동안 만들고, 그 뒤에는 저장해 둔 것을 바로 돌려준다.
+  const handleOpenResultViewer = async () => {
+    if (!psaReportPath || viewerOpening) return;
+    if (!canOpenPsaViewer()) {   // 브라우저에서 띄운 화면 — 서버에 만들게 하지 않고 바로 안내
+      showToast(PSA_VIEWER_NEEDS_UPDATE, 'warning');
+      return;
+    }
+    setViewerOpening(true);
+    try {
+      const { data } = await axios.post(`${API_BASE_URL}/api/doublepipe/psa-viewer`,
+        { path: psaReportPath }, { headers: getAuthHeaders() });
+      for (const w of data.warnings || []) addLog(`[결과 뷰어] ${w}`, 'warning');
+      const res = await openPsaViewerWindow({
+        html: data.html,
+        title: psaViewerTitle({ csv: data.csv, jobName: data.jobName }),
+        key: data.jobName || psaReportPath,
+      });
+      if (!res.ok) {
+        addLog(`3D 결과 뷰어 창을 열지 못했습니다: ${res.error}`, 'error');
+        showToast(`3D 결과 뷰어 창을 열지 못했습니다: ${res.error}`, 'error');
+        return;
+      }
+      addLog('3D 결과 뷰어를 열었습니다.', 'success');
+      if ((data.warnings || []).length) showToast(data.warnings[0], 'warning');
+    } catch (e) {
+      const detail = e?.response?.data?.detail;
+      // 서버가 아직 이 기능 이전 판이면 FastAPI 기본 404 'Not Found' 가 온다
+      const oldServer = e?.response?.status === 404 && detail === 'Not Found';
+      const msg = oldServer
+        ? '서버가 아직 3D 결과 뷰어를 지원하지 않습니다. 서버 관리자에게 업데이트를 요청하세요.'
+        : (typeof detail === 'string' ? detail : '3D 결과 뷰어를 만들지 못했습니다. 서버 연결을 확인하세요.');
+      addLog(msg, 'error');
+      showToast(msg, 'error');
+    } finally {
+      setViewerOpening(false);
     }
   };
 
@@ -2066,6 +2110,13 @@ export default function DoublePipeFuelLineAssessment() {
                   Report for PSA.xlsx 다운로드
                 </Button>
                 <p className="mt-1.5 text-center text-[10px] text-emerald-600/80">ASME B31.3 적합성·응력 결과 · 서식/이미지 포함</p>
+                <div className="mt-2">
+                  <Button variant="secondary" fullWidth size="sm" isLoading={viewerOpening} disabled={viewerOpening} onClick={handleOpenResultViewer}>
+                    <Orbit size={14} />
+                    3D 결과 뷰어
+                  </Button>
+                  <p className="mt-1.5 text-center text-[10px] text-emerald-600/80">Load Case 별 응력비, 변형, 반력을 별도 창에서 봅니다</p>
+                </div>
               </div>
             </div>
           )}

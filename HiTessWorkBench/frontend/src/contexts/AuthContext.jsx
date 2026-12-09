@@ -67,6 +67,8 @@ export function AuthProvider({ children }) {
       window.electron?.invoke?.('close-app-window', { windowKey: 'hitess-logbook' })?.catch?.(() => {});
       // 영상 창의 워터마크는 로그인한 사람 기준이라 로그아웃 때 같이 닫는다
       window.electron?.invoke?.('video:close')?.catch?.(() => {});
+      // 이중관 PSA 3D 결과 뷰어 창도 닫는다 — 공용 PC 에서 앞사람의 해석 결과가 남지 않게
+      window.electron?.invoke?.('pipeViewer:closeAll')?.catch?.(() => {});
     } catch { /* Electron 아님 · 이미 닫힘 */ }
     setUser(null);
     setSessionToken('');

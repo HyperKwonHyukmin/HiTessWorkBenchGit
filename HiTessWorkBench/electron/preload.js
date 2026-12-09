@@ -103,6 +103,9 @@ const VALID_INVOKE_CHANNELS  = [
   // HiTESS 소개 영상 전용 창(녹화 방지) 열기·로그아웃 때 닫기
   'video:open',
   'video:close',
+  // 이중관 PSA 3D 결과 뷰어 창(서버가 만든 HTML 을 메모리로 띄움)
+  'pipeViewer:open',
+  'pipeViewer:closeAll',
 ];
 
 contextBridge.exposeInMainWorld("electron", {
