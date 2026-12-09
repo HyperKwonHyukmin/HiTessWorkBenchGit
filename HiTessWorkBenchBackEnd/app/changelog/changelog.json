@@ -2,6 +2,21 @@
   "_comment": "관리자 '업데이트 이력'(Administration > Update History)의 내용. 2026년 10월부터 기록. 새 항목은 items 맨 앞에. 큰 범주로 쓴다: 항목 하나 = 주간 보고 한 줄 수준의 기능·문제 영역, 작은 수정·기본값·문구는 관련 항목의 points 에 합친다. 같은 기능이 나중에 보강되면 처음 항목의 points 에 (버전)과 함께 더한다. kind = 기능|개선|수정|정리|운영. version = 처음 실린 릴리스. requester = 그 기능을 요청한 사람 '이름 직급'(있을 때만, 예: 김도현 선임). 화면 문구에 em dash 를 쓰지 않는다. 고치면 백엔드 재시작 없이 다음 조회부터 반영된다(145 는 Server Manager Update 로 git pull). page = 사용자 안내 페이지(UpdateWeb/updates.json 의 안내 id, /updates/<id>)가 있으면 그 id — 화면에 '사용자 안내 페이지' 단추가 생긴다. Studio 항목은 studio = viewer id(studio_release.json 의 키), version = 그 Studio 버전으로 적고 /studio-release 로 145 에 공개할 때 쓴다(70 로컬 빌드마다 쓰지 않는다). 공개한 버전 사이에 바뀐 것을 한 항목으로 묶는다.",
   "items": [
     {
+      "date": "2026-12-09",
+      "version": "0.1.102",
+      "studio": "mooring-fitting-studio",
+      "page": "2026-12-09-mf-new-section-member",
+      "kind": "개선",
+      "title": "Mooring Fitting Studio 부재 삭제, 새 단면(T 바, 앵글, 평철)으로 부재 추가",
+      "summary": "필요 없는 부재를 골라 지우는 '부재 삭제' 도구와, 단면 목록에 없는 T 바, 앵글, 평철을 CSV 와 같은 칸에 치수를 넣어 부재로 추가하는 [새 단면]을 넣었습니다. 지운 부재와 새 단면 부재는 보고서 1.2 Scope 에 적힙니다.",
+      "points": [
+        "부재 삭제: 여러 개를 골라 한 번에 지웁니다. 하중이 걸린 노드가 어떤 부재에도 남지 않게 되는 삭제는 막고, 모델이 갈라지면 경고만 합니다. 사용 안내는 2026-12-09 부재 삭제 안내 페이지.",
+        "새 단면: 유효폭과 방향은 가장 가까운 같은 모양 부재를 따르고, 같은 치수는 한 단면으로 다시 씁니다. 앵글 단면 그림을 L 모양으로 바꿨습니다(판정은 강축 굽힘이라 그대로).",
+        "나눈 부재의 원래 쪽만 지웠을 때 남은 조각에도 구조 CSV 행 편집이 적용되게 했습니다(0.1.102).",
+        "145 서버의 nastran_bridge 와 해석 엔진(MooringFitting.exe) 교체가 함께 필요합니다."
+      ]
+    },
+    {
       "date": "2026-12-07",
       "version": "1.8.3",
       "kind": "수정",
