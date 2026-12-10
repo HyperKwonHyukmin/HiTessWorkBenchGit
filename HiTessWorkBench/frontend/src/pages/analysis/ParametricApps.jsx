@@ -8,7 +8,7 @@ export default function ParametricApps() {
       mode="Parametric"
       title="Parametric Apps"
       icon={SlidersHorizontal}
-      subtitle="설계 파라미터를 직접 입력하여 계산 결과를 즉시 확인하세요."
+      subtitle="설계 파라미터를 입력해 계산 결과를 바로 받는 앱입니다."
       accentColor="emerald"
     />
   );

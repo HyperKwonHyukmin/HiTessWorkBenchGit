@@ -47,8 +47,11 @@ const ACCENT = {
   },
 };
 
-const INPUT_CHIP = 'rounded-md bg-white px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-slate-800 ring-1 ring-inset ring-slate-300';
-const OUTPUT_CHIP = 'rounded-md bg-white px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-slate-600 ring-1 ring-inset ring-slate-200';
+// 칩 하나는 한 줄로 둔다(좁은 카드에서 'Candidate table' 이 칩 안에서 두 줄로 쪼개지던 문제, 2026-12-10).
+// 칸보다 길면 말줄임 + title 로 전체 이름.
+const CHIP_BASE = 'inline-block max-w-full truncate rounded-md bg-white px-1.5 py-0.5 font-mono text-[11.5px] font-semibold ring-1 ring-inset';
+const INPUT_CHIP = `${CHIP_BASE} text-slate-800 ring-slate-300`;
+const OUTPUT_CHIP = `${CHIP_BASE} text-slate-600 ring-slate-200`;
 
 function DevStatusBadge({ devStatus }) {
   if (!devStatus || devStatus === 'Active' || devStatus === 'stable') return null;
@@ -60,21 +63,21 @@ function IoLine({ inputFormats, outputFormats, pipeClass }) {
   if (inputFormats.length === 0 && outputFormats.length === 0) return null;
   return (
     // 출력이 길면(Candidate table · JSON) 출력 칩만 아래로 줄바꿈되고, 공정선은 첫 칩 줄 높이에 남는다.
-    <div className="mx-4 mt-3 grid grid-cols-[auto_minmax(1.25rem,1fr)_minmax(0,auto)] items-start gap-x-2 rounded-lg bg-slate-50 px-3 pb-2.5 pt-2">
+    <div className="mx-4 mt-3 grid grid-cols-[auto_minmax(1rem,1fr)_minmax(0,auto)] items-start gap-x-2 rounded-lg bg-slate-50 px-3 pb-2.5 pt-2">
       <div className="flex flex-col gap-1">
-        <span className="text-[10.5px] font-semibold text-slate-500">입력</span>
-        <div className="flex flex-wrap gap-1 whitespace-nowrap">
-          {inputFormats.map(f => <span key={f} className={INPUT_CHIP}>{f}</span>)}
+        <span className="text-[11px] font-semibold text-slate-500">입력</span>
+        <div className="flex flex-wrap gap-1">
+          {inputFormats.map(f => <span key={f} className={INPUT_CHIP} title={f}>{f}</span>)}
         </div>
       </div>
       <div className={`relative mt-[29px] h-[1.5px] rounded bg-gradient-to-r ${pipeClass}`} aria-hidden="true">
         <span className="absolute -left-0.5 -top-[2.25px] h-1.5 w-1.5 rounded-full bg-current opacity-40" />
         <span className="absolute -right-0.5 -top-[3.5px] h-0 w-0 border-y-[4px] border-l-[7px] border-y-transparent border-l-slate-400" />
       </div>
-      <div className="flex flex-col items-end gap-1">
-        <span className="text-[10.5px] font-semibold text-slate-500">출력</span>
-        <div className="flex flex-wrap justify-end gap-1">
-          {outputFormats.map(f => <span key={`o-${f}`} className={OUTPUT_CHIP}>{f}</span>)}
+      <div className="flex min-w-0 flex-col items-end gap-1">
+        <span className="text-[11px] font-semibold text-slate-500">출력</span>
+        <div className="flex max-w-full flex-wrap justify-end gap-1">
+          {outputFormats.map(f => <span key={`o-${f}`} className={OUTPUT_CHIP} title={f}>{f}</span>)}
         </div>
       </div>
       <span className="sr-only">{`입력 ${inputFormats.join(', ') || '없음'} · 출력 ${outputFormats.join(', ') || '없음'}`}</span>
@@ -202,13 +205,16 @@ export default function AppCard({
 
       <IoLine inputFormats={inputFormats} outputFormats={outputFormats} pipeClass={accent.pipe} />
 
-      {/* ── 연계 앱 ── 없는 카드도 줄 높이를 지켜 이웃 카드와 아래 줄이 맞는다. */}
-      <div className="mx-4 mt-2.5 flex min-h-5 items-center gap-2 text-[12.5px]">
-        <span className="shrink-0 text-[11px] font-semibold text-slate-500">{link?.label ?? '연계'}</span>
-        {link?.names?.length
-          ? <span className={`truncate font-semibold ${accent.link}`} title={link.names.join(' · ')}>{link.names.join(' · ')}</span>
-          : <span className="text-slate-400" aria-label="없음">—</span>}
-      </div>
+      {/* ── 연계 앱 ── 없는 카드는 '연계 —' 를 쓰지 않고 줄 높이만 지킨다(이웃 카드와 아래 줄이 맞게).
+          카드 절반이 '연계 —' 를 달고 있으면 정보 없는 글자가 카드마다 반복된다(2026-12-10). */}
+      {link?.names?.length ? (
+        <div className="mx-4 mt-2.5 flex min-h-5 items-center gap-2 text-[12.5px]">
+          <span className="shrink-0 text-[11px] font-semibold text-slate-500">{link.label}</span>
+          <span className={`truncate font-semibold ${accent.link}`} title={link.names.join(' · ')}>{link.names.join(' · ')}</span>
+        </div>
+      ) : (
+        <div className="mx-4 mt-2.5 min-h-5" aria-hidden="true" />
+      )}
 
       {/* ── 담당·마지막 사용 | 설정·열기 ── */}
       <div className="mt-auto flex items-center justify-between gap-3 px-4 pb-3 pt-3">

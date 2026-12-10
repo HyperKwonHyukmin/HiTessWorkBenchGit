@@ -8,7 +8,7 @@ export default function InteractiveApps() {
       mode="Interactive"
       title="Interactive Apps"
       icon={PenTool}
-      subtitle="UI에서 설계 정보를 직접 입력하여 실시간으로 결과를 확인하세요."
+      subtitle="화면에서 설계 정보를 입력하며 결과를 바로 확인하는 앱입니다."
       accentColor="violet"
     />
   );

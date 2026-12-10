@@ -215,17 +215,19 @@ export default function ShipAppMap({ catalogue, admin, employeeId, active, refre
     if (t) { setOut(false); setHover(t.dataset.z); return; }
     if (e.target.closest?.('.sam-bar') || e.target.closest?.('.sam-density')) { setOut(false); setHover(null); return; }
     const id = zoneAt(e.clientX, e.clientY);
-    if (zone) { setOut(id !== zone); setHover(null); } else setHover(isUsable(id) ? id : null);
+    // 확대 중에는 그림 어디를 눌러도(고른 구역을 다시 눌러도) 전체 지도로 돌아간다(2026-12-10 사용자 요청)
+    if (zone) { setOut(true); setHover(null); } else setHover(isUsable(id) ? id : null);
   };
   const onClick = (e) => {
     if (e.target.closest?.('.sam-bar') || e.target.closest?.('.sam-density') || e.target.closest?.('.sam-lbl')) return;
     const id = zoneAt(e.clientX, e.clientY);
-    if (zone) { if (id !== zone) reset(false); return; }
+    if (zone) { reset(false); return; }
     if (isUsable(id)) select(id, false);
   };
   const onLabel = (e, id) => {
     const byKey = e.detail === 0;
     if (!byKey) e.currentTarget.blur();
+    if (zone === id) { reset(byKey); return; }   // 고른 구역의 이름표를 다시 누르면 전체 지도로
     select(id, byKey);
   };
 
@@ -311,7 +313,7 @@ export default function ShipAppMap({ catalogue, admin, employeeId, active, refre
           ref={stageRef}
           className={`sam-stage${hover ? ' point' : ''}${zone && out ? ' out' : ''}${heat ? ' heat' : ''}${size.w && size.w < 880 ? ' compact' : ''}`}
           role="group"
-          aria-label="안벽에 계류된 LNG 운반선의 절개 그림. 구역 이름표를 누르면 그 구역의 App 이 그림 아래에 나옵니다."
+          aria-label="안벽에 계류된 LNG 운반선의 절개 그림. 구역 이름표를 누르면 그 구역의 App 이 그림 아래에 나옵니다. 같은 구역을 다시 누르면 전체 지도로 돌아갑니다."
           onMouseMove={onMove}
           onMouseLeave={() => { setOut(false); setHover(null); }}
           onClick={onClick}
@@ -357,7 +359,7 @@ export default function ShipAppMap({ catalogue, admin, employeeId, active, refre
                     aria-hidden={vis ? undefined : true}
                     className={`sam-lbl${hover === z.id && zone !== z.id ? ' hov' : ''}${n === 0 ? ' none' : ''}${vis ? '' : ' off'}`}
                     style={{ left: `${(px / MAP_W) * 100}%`, top: `${(py / MAP_H) * 100}%` }}
-                    aria-label={`${z.name}, ${mine ? (ready ? `내 기록 ${n}건` : '내 기록') : `App ${z.apps.length}개`}`}
+                    aria-label={`${z.name}, ${mine ? (ready ? `내 기록 ${n}건` : '내 기록') : `App ${z.apps.length}개`}${zone === z.id ? ', 다시 누르면 전체 지도' : ''}`}
                     onClick={(e) => onLabel(e, z.id)}
                   >
                     <b>{z.name}</b><small className="num">{zoneBadge(z)}</small>

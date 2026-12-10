@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, Clock, LayoutGrid, List, Search, Star, X } from 'lucide-react';
 import { findAppByAnyName, getAppMenuName, useAnalysisPageState, useAppCatalogue, useFavorites } from '../../contexts/DashboardContext';
 import { useRecentActivity } from '../../contexts/RecentActivityContext';
@@ -23,13 +23,28 @@ const ANALYSIS_MENU_FRESH_ENTRY_KEY = 'workbench:analysis-menu-fresh-entry';
 const VIEW_MODE_KEY = 'hitess_app_view_mode_v2';
 
 // 머리글 오른쪽의 개수 칩 — 대시보드 인사 줄의 상태 칩과 같은 모양이다.
-function HeaderChip({ icon: Icon, label, value }) {
-  return (
-    <div className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 bg-white/[0.08] px-3 text-xs font-semibold text-white">
+// onClick 이 있으면 단추가 된다('개발 중' 칩 → 접힌 개발 중 칸을 펼치고 그리로 이동, 2026-12-10).
+const HEADER_CHIP = 'inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 bg-white/[0.08] px-3 text-xs font-semibold text-white';
+function HeaderChip({ icon: Icon, label, value, onClick, actionLabel }) {
+  const body = (
+    <>
       <Icon size={14} className="opacity-80" aria-hidden="true" />
       <span className="text-blue-100">{label}</span>
       <span className="text-sm font-extrabold tabular-nums">{value}</span>
-    </div>
+    </>
+  );
+  if (!onClick) return <div className={HEADER_CHIP}>{body}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={actionLabel}
+      aria-label={`${label} ${value}개, ${actionLabel}`}
+      className={`${HEADER_CHIP} cursor-pointer outline-none transition-colors hover:border-white/30 hover:bg-white/[0.16] focus-visible:ring-2 focus-visible:ring-white/70`}
+    >
+      {body}
+      <ChevronDown size={14} className="-mr-1 opacity-70" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -210,6 +225,27 @@ export default function AppCataloguePage({
   );
 
   const handleDevToggle = useCallback(() => setDevOpen(prev => !prev), []);
+
+  // 머리글 '개발 중' 칩: 칩 숫자는 거르기 전 전체 수라, 거르기(탭, 검색, 즐겨찾기)를 풀어야 목록 수와 맞는다
+  const devSectionRef = useRef(null);
+  const devToggleRef = useRef(null);
+  const [revealDev, setRevealDev] = useState(false);
+  const handleShowDeveloping = useCallback(() => {
+    setActiveCategory('All');
+    setSearchTerm('');
+    setFavoritesOnly(false);
+    setDevOpen(true);
+    setRevealDev(true);
+  }, []);
+  useEffect(() => {
+    if (!revealDev || !devOpen) return;
+    setRevealDev(false);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => {
+      devSectionRef.current?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      devToggleRef.current?.focus({ preventScroll: true });
+    });
+  }, [revealDev, devOpen]);
 
   const handleViewMode = useCallback((nextMode) => {
     setViewMode(nextMode);
@@ -417,7 +453,8 @@ export default function AppCataloguePage({
             <div className="flex flex-wrap items-center gap-2">
               <HeaderChip icon={CheckCircle2} label="서비스 중" value={activeCount} />
               {apps.length - activeCount > 0 && (
-                <HeaderChip icon={Clock} label="개발 중" value={apps.length - activeCount} />
+                <HeaderChip icon={Clock} label="개발 중" value={apps.length - activeCount}
+                  onClick={handleShowDeveloping} actionLabel="개발 중 앱 펼쳐 보기" />
               )}
             </div>
           )}
@@ -510,8 +547,9 @@ export default function AppCataloguePage({
             <>
               {renderActive()}
               {developingApps.length > 0 && (
-                <div className={activeApps.length > 0 ? 'mt-5' : ''}>
+                <div ref={devSectionRef} className={`scroll-mt-4 ${activeApps.length > 0 ? 'mt-5' : ''}`}>
                   <button
+                    ref={devToggleRef}
                     type="button"
                     onClick={handleDevToggle}
                     aria-expanded={devOpen}

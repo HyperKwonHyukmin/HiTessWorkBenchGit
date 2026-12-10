@@ -8,7 +8,7 @@ export default function ProductivityApps() {
       mode="Productivity"
       title="Productivity Apps"
       icon={Wrench}
-      subtitle="업무 효율을 높이는 유틸리티 도구 모음입니다."
+      subtitle="모델과 결과 파일을 다루는 업무 보조 앱입니다."
       accentColor="amber"
     />
   );

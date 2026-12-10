@@ -8,7 +8,7 @@ export default function NewAnalysis() {
       mode="File"
       title="File-Based Apps"
       icon={UploadCloud}
-      subtitle="수행하고자 하는 파일 업로드 기반 해석 모델을 선택하십시오."
+      subtitle="입력 파일을 올려 서버에서 해석하는 앱입니다."
     />
   );
 }
