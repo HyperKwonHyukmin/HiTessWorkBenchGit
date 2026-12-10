@@ -22,6 +22,7 @@ const { installCertificatePinning, serverFetch, secureServerUrl, DEV_PINS } = re
 const { installSingleInstance } = require("./single-instance");
 const studioSettings = require("./studio-settings");
 const resultBundle = require("./result-bundle");
+const { createStatusFetcher, refreshPlan } = require("./status-poll");
 
 // 앱 이름 — Studio 등 자식 BrowserWindow 가 window.alert()/confirm() 호출 시
 // 다이얼로그 제목으로 사용됨. 미설정 시 개발 모드 기본값 'electron-app' 이 노출되므로,
@@ -1578,8 +1579,14 @@ ipcMain.handle("device:op", (event, payload) => {
   }
 });
 
-async function refreshWorkbenchSession(serverUrl, employeeId) {
+async function refreshWorkbenchSession(serverUrl, employeeId, failedToken = "") {
   if (!mainWindow || mainWindow.isDestroyed() || !employeeId) return "";
+
+  // 로그아웃했거나 다른 사람이 로그인했으면 되살리지 않고, 같은 사람이 이미 다시 로그인했으면 그 토큰을 쓴다(status-poll.js refreshPlan).
+  const seen = await getWorkbenchRuntimeConfig();
+  const plan = refreshPlan(seen, employeeId, failedToken);
+  if (plan.action === "stop") return "";
+  if (plan.action === "reuse") return plan.token;
 
   // AD 서버는 사번만 재로그인을 거부한다(401 password_required) — 회사 PC 계정으로 먼저 다시 받는다.
   // 같은 사번일 때만 쓴다: 다른 Windows 계정이면 WorkBench 에 로그인한 사람을 바꾸지 않는다.
@@ -1601,9 +1608,12 @@ async function refreshWorkbenchSession(serverUrl, employeeId) {
 
   const user = { ...body };
   delete user.token;
-  await mainWindow.webContents.executeJavaScript(`
+  if (!mainWindow || mainWindow.isDestroyed()) return "";
+  // 로그인 응답을 기다리는 사이 로그아웃하거나 다른 사람이 로그인했으면 저장하지 않는다(그 세션을 덮어쓰지 않게).
+  const saved = await mainWindow.webContents.executeJavaScript(`
       JSON.stringify({
         ok: (() => {
+          if ((localStorage.getItem('session_token') || '') !== ${JSON.stringify(seen.token || "")}) return false;
           localStorage.setItem('session_token', ${JSON.stringify(nextToken)});
           localStorage.setItem('user', ${JSON.stringify(JSON.stringify(user))});
           localStorage.setItem('user_login_at', String(Date.now()));
@@ -1612,6 +1622,7 @@ async function refreshWorkbenchSession(serverUrl, employeeId) {
         })()
       })
     `, true);
+  if (!JSON.parse(saved || "{}").ok) return "";
 
   return nextToken;
 }
@@ -1630,7 +1641,7 @@ async function fetchWithSessionRefresh(url, optionsOrFactory = {}, runtimeConfig
   let res = await serverFetch(net, url, makeOptions(cfg.token));
   if (res.status !== 401) return { res, token: cfg.token };
 
-  const nextToken = await refreshWorkbenchSession(cfg.serverUrl, cfg.employeeId);
+  const nextToken = await refreshWorkbenchSession(cfg.serverUrl, cfg.employeeId, cfg.token);
   if (!nextToken) return { res, token: cfg.token };
 
   res = await serverFetch(net, url, makeOptions(nextToken));
@@ -1853,14 +1864,10 @@ ipcMain.handle("viewer:runStabilityAnalysis", async (event, posturePath) => {
     const jobId = reqBody.jobId || reqBody.job_id;
     if (!jobId) return { ok: false, error: "백엔드 응답에 jobId가 없습니다." };
 
+    const fetchStatus = createStatusFetcher(fetchWithSessionRefresh, `${serverUrl}/api/analysis/status/${jobId}`, runtimeConfig, token);
     for (let i = 0; i < 120; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      const statusUrl = `${serverUrl}/api/analysis/status/${jobId}`;
-      const { res: statusRes } = await fetchWithSessionRefresh(
-        statusUrl,
-        { method: "GET" },
-        { ...runtimeConfig, token },
-      );
+      const statusRes = await fetchStatus();
       if (!statusRes.ok) continue;
 
       const job = await statusRes.json();
@@ -1915,14 +1922,10 @@ ipcMain.handle("viewer:optimizeHoistPositions", async (event, posturePath) => {
     const jobId = reqBody.jobId || reqBody.job_id;
     if (!jobId) return { ok: false, error: "백엔드 응답에 jobId가 없습니다." };
 
+    const fetchStatus = createStatusFetcher(fetchWithSessionRefresh, `${serverUrl}/api/analysis/status/${jobId}`, runtimeConfig, token);
     for (let i = 0; i < 180; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      const statusUrl = `${serverUrl}/api/analysis/status/${jobId}`;
-      const { res: statusRes } = await fetchWithSessionRefresh(
-        statusUrl,
-        { method: "GET" },
-        { ...runtimeConfig, token },
-      );
+      const statusRes = await fetchStatus();
       if (!statusRes.ok) continue;
 
       const job = await statusRes.json();
@@ -2033,11 +2036,10 @@ ipcMain.handle("viewer:runUnitStructural", async (event, payload) => {
     sendProgress({ status: "Pending", progress: 0, message: "큐 대기..." });
 
     // SOL 101 + 모델 크기 고려해 30분 (1.5s × 1200) 폴링
+    const fetchStatus = createStatusFetcher(fetchWithSessionRefresh, `${serverUrl}/api/analysis/status/${jobId}`, runtimeConfig, token);
     for (let i = 0; i < 1200; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const statusRes = await serverFetch(net, `${serverUrl}/api/analysis/status/${jobId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const statusRes = await fetchStatus();
       if (!statusRes.ok) continue;
 
       const job = await statusRes.json();
@@ -2240,11 +2242,10 @@ ipcMain.handle("viewer:runPlateStructural", async (event, payload) => {
     sendProgress({ status: "Pending", progress: 0, message: "큐 대기..." });
 
     // SOL 101 + 모델 크기 고려해 30분 (1.5s × 1200) 폴링
+    const fetchStatus = createStatusFetcher(fetchWithSessionRefresh, `${serverUrl}/api/analysis/status/${jobId}`, runtimeConfig, token);
     for (let i = 0; i < 1200; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const statusRes = await serverFetch(net, `${serverUrl}/api/analysis/status/${jobId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const statusRes = await fetchStatus();
       if (!statusRes.ok) continue;
 
       const job = await statusRes.json();
@@ -2355,11 +2356,10 @@ ipcMain.handle("viewer:runMooringStructural", async (event, payload) => {
     sendProgress({ status: "Pending", progress: 0, message: "큐 대기..." });
 
     // SOL 101 + 다중 SUBCASE 고려해 30분 (1.5s × 1200) 폴링
+    const fetchStatus = createStatusFetcher(fetchWithSessionRefresh, `${serverUrl}/api/analysis/status/${jobId}`, runtimeConfig, token);
     for (let i = 0; i < 1200; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const statusRes = await serverFetch(net, `${serverUrl}/api/analysis/status/${jobId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const statusRes = await fetchStatus();
       if (!statusRes.ok) continue;
 
       const job = await statusRes.json();
@@ -2491,11 +2491,10 @@ ipcMain.handle("viewer:runModelBuilderSolve", async (event, payload) => {
     sendProgress({ status: "Pending", progress: 0, message: "큐 대기..." });
 
     // SOL 101 + 다중 SUBCASE 고려해 30분 (1.5s × 1200) 폴링
+    const fetchStatus = createStatusFetcher(fetchWithSessionRefresh, `${serverUrl}/api/analysis/status/${jobId}`, runtimeConfig, token);
     for (let i = 0; i < 1200; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const statusRes = await serverFetch(net, `${serverUrl}/api/analysis/status/${jobId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const statusRes = await fetchStatus();
       if (!statusRes.ok) continue;
 
       const job = await statusRes.json();
