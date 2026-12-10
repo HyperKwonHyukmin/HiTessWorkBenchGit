@@ -42,7 +42,7 @@ import { computeFrame, nodeBounds, perspectiveDistance, VIEW_PRESETS } from '../
 import { decodePick } from '../../lib/modelGeometry.js';
 import {
   AXIS_COLORS, DIFF_COLORS, GROUP_COLORS, MARKER_COLORS, NO_GROUP_COLOR, NODE_CLASS_COLORS, SELECTION_COLORS,
-  cardColor, pidColor, sectionColor,
+  SOLID_CARDS, cardColor, pidColor, sectionColor,
 } from '../../lib/pidPalette.js';
 import { fillBeamFrames } from '../../lib/beamFrame.js';
 import { elementNodeIndices, rigidNodes } from '../../lib/modelIndex.js';
@@ -206,6 +206,42 @@ function hook(material, uniforms, { colorable = false, node = false } = {}) {
   return material;
 }
 
+/**
+ * 공유 절점 버퍼의 경계(상자와 구)를 버퍼마다 한 번만 잰다(2026-12-04, E000354 첫 화면 13초).
+ * PID 마다 만드는 형상은 모두 모델 전체 절점 버퍼를 같이 쓰는데, 경계가 없으면 three.js 가 첫 그리기 때 형상마다
+ * 그 버퍼 전체로 경계 구를 다시 잰다(PID 7,825개 × 절점 13만 5천 = 약 15억 번 읽기). 버퍼 전체 경계라 보수적이어서
+ * 화면 밖으로 잘못 빠지는 형상은 없다(피킹은 GPU 색 읽기라 경계를 쓰지 않는다).
+ */
+export function makeSharedBounds() {
+  let attr = null;
+  let box = null;
+  let sphere = null;
+  return (positionAttr) => {
+    if (attr !== positionAttr) {
+      const probe = new THREE.BufferGeometry();
+      probe.setAttribute('position', positionAttr);
+      probe.computeBoundingBox();
+      probe.computeBoundingSphere();
+      attr = positionAttr;
+      box = probe.boundingBox;
+      sphere = probe.boundingSphere;
+    }
+    return { box, sphere };
+  };
+}
+
+/** 공유 절점 버퍼 위의 인덱스 형상 — 경계는 bounds(makeSharedBounds) 것을 같이 쓴다. */
+export function sharedIndexedGeometry(positionAttr, groupAttr, index, bounds) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', positionAttr);
+  g.setAttribute('lbGroup', groupAttr);
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  const { box, sphere } = bounds(positionAttr);
+  g.boundingBox = box;
+  g.boundingSphere = sphere;
+  return g;
+}
+
 /** 단면 윤곽 → x∈[0,1] 로 밀어낸 기하(국부 좌표 x, y, z). 인스턴스 행렬이 놓는다. */
 function extrudeProfile(profile) {
   const rings = [profile.outer, ...(profile.hole ? [profile.hole] : [])];
@@ -278,6 +314,7 @@ function createGizmo() {
 }
 
 export function createViewerEngine(container) {
+  const sharedBounds = makeSharedBounds();
   const width0 = container.clientWidth || 800;
   const height0 = container.clientHeight || 500;
 
@@ -435,11 +472,7 @@ export function createViewerEngine(container) {
 
   /** 공유 위치·그룹 속성 + 인덱스로 만든 기하. */
   function indexedGeometry(index) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', positionAttr);
-    g.setAttribute('lbGroup', groupAttr);
-    g.setIndex(new THREE.BufferAttribute(index, 1));
-    return g;
+    return sharedIndexedGeometry(positionAttr, groupAttr, index, sharedBounds);
   }
 
   function clearHighlight() {
@@ -612,7 +645,7 @@ export function createViewerEngine(container) {
     for (const [pid, o] of groupObjs) {
       const ranges = plan?.ranges.get(pid) || [];
       o.beamMats.forEach((m, i) => m.color.set(rangeColor(pid, o.beamCards[i], ranges[i]?.type || 'LINE')));
-      o.shellMats.forEach((m, i) => m.color.set(rangeColor(pid, o.shellCards[i], 'SHELL')));
+      o.shellMats.forEach((m, i) => m.color.set(rangeColor(pid, o.shellCards[i], SOLID_CARDS.has(o.shellCards[i]) ? 'SOLID' : 'SHELL')));
       if (o.edgeMat) {
         // 경계선은 은은하게 — 면 색을 어둡게 한 선(PID) 또는 바탕 쪽 어두운 선.
         if (colorMode === 'pid' && !diff) o.edgeMat.color.set(pidColor(pid)).multiplyScalar(0.4);

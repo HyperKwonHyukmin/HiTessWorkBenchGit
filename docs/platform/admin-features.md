@@ -121,7 +121,7 @@ exe 없이 회사 PC 크롬에서 관리자 화면을 쓴다(사용자 본인 �
   (중첩 headlessui Dialog — 부모 모달이 바깥 클릭으로 닫히지 않게). 뷰어 안 'LogBook 으로 보낼 파일에 포함' 이 부모 체크와 같은 상태다.
   `GET /api/admin/projects/{id}/model-preview?path=` 가 BDF → `model.lbm`(gzip, `Content-Encoding: gzip`)을 메모리에서 만든다(디스크 안 씀 — DRM).
   INCLUDE 는 그 작업 폴더 안에서만 따라가고, 상한 200MB·최근 4개 메모리 캐시. 실측: 7MB 판 모델(CQUAD4 6.3만) 1.3s.
-  ⚠ 변환기(`app/services/bdf_preview/` deck·fields·coords·model·lbm)와 엔진·계산(`frontend/src/components/bdfPreview/lb/`)은
+  ⚠ 변환기(`app/services/bdf_preview/` deck·fields·coords·model·lbm, 그리고 2026-12-10 솔리드 겉면과 함께 더한 solids)와 엔진·계산(`frontend/src/components/bdfPreview/lb/`)은
   **LogBook 무수정 사본**이다(lbm 형식 v2). 여기서 고치지 말고 LogBook 에서 고친 뒤 다시 복사한다. WorkBench 코드는 `service.py`·`useBdfPreview.js`·`BdfPreviewDialog.jsx` 뿐.
   이 때문에 **WorkBench three 를 LogBook 과 같은 `~0.184.0` 으로 올렸다**(0.155 → 0.184, 2026-10-21). r163 부터 WebGL1 이 빠져 WebGL2 가 없는 PC 에서는 기존 3D 화면도 안 뜬다.
   배포(2026-10-21): v1.6.22(`0f729a1`·`cd2d5c1`). 145 ⟳ Update·exe 배포는 사용자. ⚠ 미리보기 화면과 three 업그레이드 뒤 기존 3D 화면(Truss·Assessment·My Projects BDF·이중관 뷰어)은 **눈으로 확인 안 함**.

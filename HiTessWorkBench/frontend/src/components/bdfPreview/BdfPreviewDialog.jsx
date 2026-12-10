@@ -13,6 +13,7 @@ import { useBdfPreview } from './useBdfPreview';
 import { COLOR_MODES, COLOR_MODE_LABELS, legendItems } from './lb/lib/legend.js';
 import { beamOrientInfo, elementInfo, nodeInfo, rigidInfo, sectionLabel } from './lb/lib/elementInfo.js';
 import { NODE_CLASS_KEYS, NODE_CLASS_LABELS, nodesOfClass } from './lb/lib/nodeCheck.js';
+import { elementCount } from './lb/lib/modelIndex.js';
 import { MARKER_COLORS, NODE_CLASS_COLORS, groupColor } from './lb/lib/pidPalette.js';
 import { VIEW_PRESETS } from './lb/lib/viewFrame.js';
 
@@ -390,7 +391,7 @@ function PreviewPanel({ analysisId, files, initialPath, selected, onToggleSelect
     if (t === 'group' && ready && v.colorMode === 'pid') v.setColorMode('group');
   };
   const status = !m ? '' : tab === 'model'
-    ? `PID ${num(m.geometry.groups.length)} · 요소 ${num(m.geometry.total)} · 절점 ${num(m.geometry.positions.length / 3)}`
+    ? `PID ${num(m.geometry.groups.length)} · 요소 ${num(elementCount(m.lbm, m.table))} · 절점 ${num(m.geometry.positions.length / 3)}`
     : tab === 'group'
       ? (m.groups.count > 1 ? `그룹 ${num(m.groups.count)} · 주 구조에서 떨어진 그룹 ${num(m.groups.count - 1)}` : `그룹 ${num(m.groups.count)} · 모두 이어져 있습니다`)
       : `자유단 ${num(m.check.counts.free)} · 고립 ${num(m.check.counts.orphan)}`;
