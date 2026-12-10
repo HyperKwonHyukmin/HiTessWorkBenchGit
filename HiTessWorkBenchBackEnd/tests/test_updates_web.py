@@ -83,6 +83,36 @@ def test_assets_only_allowed_types_inside_folder(client):
     assert client.get("/updates///host/share/x.png").status_code == 404
 
 
+def test_manual_entries_merged_with_git(client, tmp_path):
+    """관리자가 직접 쓴 안내(manual/entries.json, LogBook 계획 88)는 git 안내와 합쳐지고, id 가 겹치면 git 글이 이긴다.
+    같은 날이면 손글이 앞(새 안내 표시가 놓치지 않게). 그림 img/n-… 은 manual/img 에서 찾는다."""
+    manual = tmp_path / "manual"
+    (manual / "img").mkdir(parents=True)
+    (manual / "img" / "n-a1.png").write_bytes(b"\x89PNG manual")
+    (manual / "entries.json").write_text(json.dumps({"items": [
+        {"id": "2026-12-10-n1", "date": "2026-12-10", "app": "Studio", "title": "직접 쓴 안내",
+         "sections": [{"id": "s1", "heading": "사용", "images": [{"src": "img/n-a1.png", "alt": "그림"}]}]},
+        {"id": "2026-11-12-new", "date": "2026-12-11", "title": "git 과 겹친 id"},
+        {"id": "2026-11-12-nabc123", "date": "2026-11-12", "title": "같은 날 손글"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    entries = client.get("/updates/updates.json").json()["entries"]
+    ids = [e["id"] for e in entries]
+    assert ids[0] == "2026-12-10-n1" and ids.count("2026-11-12-new") == 1
+    assert ids.index("2026-11-12-nabc123") < ids.index("2026-11-12-new")   # 같은 날짜면 손글이 git 글 앞
+    assert next(e for e in entries if e["id"] == "2026-11-12-new")["title"] == "새 안내"
+    r = client.get("/updates/img/n-a1.png")
+    assert r.status_code == 200 and r.content == b"\x89PNG manual"
+    assert client.get("/updates/img/n-none.png").status_code == 404
+    assert client.get("/updates/manual/entries.json").status_code == 404   # 손글 파일 자체는 그림 길로 내주지 않는다
+
+
+def test_broken_manual_file_keeps_git_entries(client, tmp_path):
+    (tmp_path / "manual").mkdir()
+    (tmp_path / "manual" / "entries.json").write_text("{깨짐", encoding="utf-8")
+    ids = [e["id"] for e in client.get("/updates/updates.json").json()["entries"]]
+    assert ids == ["2026-11-12-new", "2026-11-01-old"]
+
+
 def test_view_then_measure(client, db_session):
     for _ in range(2):
         assert _beacon(client, entry="2026-11-12-new", type="view").status_code == 204
@@ -163,8 +193,9 @@ def test_app_effect_targets_who_saw(db_session, make_user):
 
 def test_repo_updates_json_is_valid():
     """저장소의 실제 updates.json — 모든 항목이 걸러지지 않고 그림 경로가 실제 파일이어야 한다."""
-    raw = json.loads((updates_web.UPDATE_WEB_DIR / "updates.json").read_text(encoding="utf-8"))["entries"]
-    loaded = updates_web.load_entries()
+    data = json.loads((updates_web.UPDATE_WEB_DIR / "updates.json").read_text(encoding="utf-8"))
+    raw = data["entries"]
+    loaded = updates_web.load_entries(data)   # git 글만(145 처럼 manual/ 손글이 있는 PC 에서도 같은 결과)
     assert len(loaded) == len(raw)
     for e in loaded:
         for s in e["sections"]:
@@ -175,9 +206,10 @@ def test_repo_updates_json_is_valid():
 
 def test_repo_tags_come_from_tag_list():
     """저장소의 실제 안내 — 모든 안내에 태그 1~4개, 모두 tagList 에 있는 이름(검색과 태그 단추가 갈라지지 않게)."""
-    tag_list = updates_web.load_tag_list()
+    data = json.loads((updates_web.UPDATE_WEB_DIR / "updates.json").read_text(encoding="utf-8"))   # git 글만(손글은 태그가 없을 수 있다)
+    tag_list = updates_web.load_tag_list(data)
     assert tag_list and len(tag_list) == len(set(tag_list))
-    for e in updates_web.load_entries():
+    for e in updates_web.load_entries(data):
         assert 1 <= len(e["tags"]) <= 4, e["id"]
         assert all(t in tag_list for t in e["tags"]), e["id"]
 

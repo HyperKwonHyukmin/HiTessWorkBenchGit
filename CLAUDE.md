@@ -215,7 +215,7 @@ v1.5.8 에서 결함 6건이 새어 나갔고 3건을 사용자가 먼저 찾았
 - Electron main 의 서버 요청은 `serverFetch`(net.fetch), `net.request` 로만(Node fetch 는 인증서 고정을 거치지 않음).
 - **로그인 없는 공개 파일 경로**는 `resolve()` 전에 경로 모양(`_SAFE_ASSET_RE`)부터 거른다(UNC 경로로 서버가 외부 접속하던 결함).
 - **관리자 화면 묶음**은 `constants/adminMenus.js` `ADMIN_TAB_GROUPS`, 이름을 `ADMIN_MENUS` 에도.
-- **업데이트 이력**(`app/changelog/changelog.json`)은 큰 범주로, `status` 칸과 em dash 금지. "업데이트 이력 작성해" = `git log` 를 보고 이 json 만 고친다. 사용자 안내 페이지 = `UpdateWeb/updates.json`(규칙은 `docs/platform/public-pages.md`).
+- **업데이트 이력**(`app/changelog/changelog.json`)은 큰 범주로, `status` 칸과 em dash 금지. "업데이트 이력 작성해" = `git log` 를 보고 이 json 만 고친다. 사용자 안내 페이지 = `UpdateWeb/updates.json`(규칙은 `docs/platform/public-pages.md`). 관리자가 `hitess.hd.com/notes` 에서 직접 쓴 안내는 git 밖 `UpdateWeb/manual/`(2026-12-10, LogBook 계획 88) — 페이지가 합쳐 보인다.
 - All Projects 의 BDF 미리보기 변환기는 **LogBook 사본** — 여기서 고치지 않는다. 작업 폴더를 훑는 코드는 `nul` 같은 Windows 예약 이름을 먼저 거른다.
 - 다운로드 `GET /api/download` 는 `userConnection/` 밖 경로를 막는다. Excel 내보내기는 메모리에서 만든다(DRM 회피).
 

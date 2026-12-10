@@ -113,6 +113,9 @@ journey-into-*.md
 # 소개/마케팅 영상 — 큰 바이너리는 git 미추적(로컬·배포물로만 보관)
 HiTessWorkBenchBackEnd/Videos/
 
+# 관리자가 hitess.hd.com/notes 에서 직접 쓴 업데이트 안내(145 에만 있음, LogBook 계획 88). git pull 과 다투지 않게 추적하지 않는다
+HiTessWorkBenchBackEnd/UpdateWeb/manual/
+
 # 외부 라이브러리 클론(자체 .git 보유) — 절대 커밋하지 않는다.
 # 그대로 add 하면 임베디드 저장소(gitlink) 한 줄로 기록돼 clone 시 빈 폴더가 된다.
 Darkmode.js/

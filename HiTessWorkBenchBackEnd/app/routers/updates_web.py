@@ -15,6 +15,9 @@
   GET  /api/admin/update-stats → 안내별 조회 통계(뉴스레터 통계와 같은 사람만)
 
 폴더 = `UpdateWeb/`(git 추적 — 145 는 git pull 로 반영). 새 안내 = updates.json 맨 앞에 한 항목 + img/ 그림.
+관리자가 직접 쓴 안내(2026-12-10, LogBook 계획 88) = `UpdateWeb/manual/entries.json`(items) + `manual/img/`(git 밖, .gitignore).
+  hitess.hd.com/notes(LogBook 저장소 portal/manual_notes.py)가 WorkBench 관리자에게 쓰게 하고 이 폴더에 저장한다.
+  updates.json 과 합쳐 읽는다(같은 id 면 git 글, 같은 날이면 손글이 앞). 그림 src 는 img/<n-…> 이고 UpdateWeb/img 에 없으면 manual/img 에서 찾는다.
 ⚠ 파일은 read() 바이트로 보내고 Content-Length 를 약속하지 않는다(회사 DRM 크기 불일치 함정).
 """
 import json
@@ -59,13 +62,38 @@ def _read(path: Path) -> bytes:
 
 def _load_data() -> dict:
     path = UPDATE_WEB_DIR / "updates.json"
+    data: dict = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(_read(path).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            loaded = {}
+        data = loaded if isinstance(loaded, dict) else {}
+    manual = _manual_entries()
+    if manual:
+        entries = data.get("entries")
+        entries = entries if isinstance(entries, list) else []
+        # 같은 id 면 git 글만 남기고, 손글을 앞에 둔다(날짜로 안정 정렬하면 같은 날 쓴 손글이 git 글 앞 — 새 안내 표시가 놓치지 않게)
+        git_ids = {e.get("id") for e in entries if isinstance(e, dict)}
+        data = {**data, "entries": [m for m in manual if not (isinstance(m, dict) and m.get("id") in git_ids)] + entries}
+    return data
+
+
+MANUAL_DIR_NAME = "manual"
+
+
+def _manual_entries() -> list:
+    """관리자가 hitess.hd.com/notes 에서 직접 쓴 안내(manual/entries.json 의 items). 없거나 못 읽으면 빈 목록 —
+    손글 파일 하나 때문에 git 안내까지 안 보이면 안 된다. 모양 검사는 load_entries 가 git 글과 같이 한다."""
+    path = UPDATE_WEB_DIR / MANUAL_DIR_NAME / "entries.json"
     if not path.is_file():
-        return {}
+        return []
     try:
         data = json.loads(_read(path).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    except (ValueError, UnicodeDecodeError, OSError, HTTPException):
+        return []
+    items = data.get("items") if isinstance(data, dict) else None
+    return items if isinstance(items, list) else []
 
 
 def _clean_tags(raw, limit: int = _TAG_MAX_COUNT) -> list[str]:
@@ -180,6 +208,8 @@ def updates_asset(asset_path: str):
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     folder = UPDATE_WEB_DIR.resolve()
     target = (folder / asset_path).resolve()
+    if folder in target.parents and not target.is_file() and asset_path.startswith("img/n-"):
+        target = (folder / MANUAL_DIR_NAME / asset_path).resolve()   # 직접 쓴 안내의 그림(manual/img)
     if folder not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     media_type = _ASSET_TYPES.get(target.suffix.lower())

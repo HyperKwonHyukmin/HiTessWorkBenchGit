@@ -84,6 +84,7 @@
   그림 규칙: 해석 결과 그림은 실제 결과 폴더(전체 모델)로 그린다(`tests/fixtures` 는 부재를 줄여 조각나 보인다), 이미 공개한 그림을 고치면 새 파일 이름(그림은 브라우저에 하루 저장).
 주소 `/updates/<안내 id>` 로 들어오면 그 안내가 첫 화면(없는 id 면 최신). 계획과 결정 = `docs/plans/2026-11-12-update-notice-pages-plan.md`.
 - 내용 = `HiTessWorkBenchBackEnd/UpdateWeb/updates.json`(git 추적, 145 는 `git pull` 만, 재시작 불필요) + `img/`. 페이지 틀 `UpdateWeb/index.html` 은 고치지 않아도 된다.
+- **관리자가 직접 쓴 안내(2026-12-10, LogBook 계획 88)** = `UpdateWeb/manual/entries.json`(`items`) + `manual/img/`(git 밖, .gitignore, 145 에만 있음). WorkBench 관리자가 `hitess.hd.com/notes`(LogBook 저장소 `portal/manual_notes.py`)에서 쓰고 고친다. `_load_data` 가 updates.json 뒤에 붙여 읽고(같은 id 면 git 글), 그림 `img/n-…` 은 `UpdateWeb/img` 에 없으면 `manual/img` 에서 찾는다. 이 폴더를 손으로 고치거나 git 에 넣지 말 것. 손글에는 `programs` 가 없어 통계의 'App 사용자 가운데 본 사람'을 세지 못한다.
 - 서버 `routers/updates_web.py` + `services/update_page_stats.py`, 표 `update_page_views`. 앱 대시보드 '새 기능 안내' 줄(`components/UpdateNoticeStrip.jsx`) → 앱 안 창(`UpdateNoticeModal.jsx`, iframe `?embed=1`)에서 본 기록은 사번으로 남는다(브라우저는 IP 해시라 PC 수만).
 - 통계 = Usage Reports '업데이트 안내'(뉴스레터 통계와 같은 사람만): 안내별 조회, 앱 안 본 사람, 브라우저 PC, **App 사용자 가운데 본 사람**과 명단(안 본 사람 메일 복사).
   '얼마나 읽었는지'(깊이, 머문 시간, 구획)와 전후 실행 비교는 화면에 넣지 않는다(사용자 결정).
