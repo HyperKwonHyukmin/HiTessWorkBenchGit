@@ -1350,15 +1350,20 @@ export default function HullAccelerationPage() {
                               <div className={`absolute top-3 right-3 w-7 h-7 rounded-lg ${ac.accent} flex items-center justify-center`}>
                                 <span className="text-[11px] font-black text-white uppercase">{axis}</span>
                               </div>
-                              {/* 대표 수치 */}
+                              {/* 대표 수치 = g(PSA 입력 단위, 2026-12-11 요청). 반올림 오차를 줄이려 소수 셋째 자리(오차 최대 0.0005 g) */}
                               <p className={`text-[11px] font-semibold mb-1 ${ac.color} uppercase tracking-wide`}>{ac.label} Envelope</p>
-                              <div className="flex items-end gap-1.5 mb-3">
-                                <span className={`text-3xl font-black ${ac.color} leading-none tabular-nums`}>{Number.isFinite(Number(item.value)) ? <AnimatedNumber value={Number(item.value)} digits={2} /> : fmt(item.value, 2)}</span>
-                                <span className="text-xs text-slate-500 mb-0.5 font-mono">m/s²</span>
-                              </div>
-                              {/* g 환산 */}
-                              <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold mb-3 ${ac.badge}`}>
-                                {fmt(item.g, 2)} g
+                              {(() => {
+                                const gVal = Number.isFinite(Number(item.g)) ? Number(item.g) : Number(item.value) / gravityValue;
+                                return (
+                                  <div className="flex items-end gap-1.5 mb-3">
+                                    <span className={`text-3xl font-black ${ac.color} leading-none tabular-nums`}>{Number.isFinite(gVal) ? <AnimatedNumber value={gVal} digits={3} /> : '-'}</span>
+                                    <span className={`text-xl font-black ${ac.color} leading-none`}>g</span>
+                                  </div>
+                                );
+                              })()}
+                              {/* m/s² 원값 */}
+                              <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold mb-3 ${ac.badge}`}>
+                                {fmt(item.value, 2)} m/s²
                               </div>
                               {/* 메타 정보 */}
                               <div className="pt-3 border-t border-white/60 space-y-0.5">
@@ -1432,15 +1437,15 @@ export default function HullAccelerationPage() {
                                   <div className={`absolute top-3 right-3 w-7 h-7 rounded-lg ${ac.accent} flex items-center justify-center`}>
                                     <span className="text-[11px] font-black text-white uppercase">{axis}</span>
                                   </div>
-                                  {/* 대표 수치 */}
+                                  {/* 대표 수치 = g(PSA 입력 단위), 소수 셋째 자리 */}
                                   <p className={`text-[11px] font-semibold mb-1 ${ac.color} uppercase tracking-wide`}>{ac.label} · 최대</p>
                                   <div className="flex items-end gap-1.5 mb-3">
-                                    <span className={`text-3xl font-black ${ac.color} leading-none tabular-nums`}>{Number.isFinite(Number(value)) ? <AnimatedNumber value={Number(value)} digits={2} /> : fmt(value, 2)}</span>
-                                    <span className="text-xs text-slate-500 mb-0.5 font-mono">m/s²</span>
+                                    <span className={`text-3xl font-black ${ac.color} leading-none tabular-nums`}>{Number.isFinite(gVal) ? <AnimatedNumber value={gVal} digits={3} /> : '-'}</span>
+                                    <span className={`text-xl font-black ${ac.color} leading-none`}>g</span>
                                   </div>
-                                  {/* g 환산 */}
-                                  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold mb-3 ${ac.badge}`}>
-                                    {fmt(gVal, 2)} g
+                                  {/* m/s² 원값 */}
+                                  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold mb-3 ${ac.badge}`}>
+                                    {fmt(value, 2)} m/s²
                                   </div>
                                   {/* 메타 정보 */}
                                   <div className="pt-3 border-t border-white/60 space-y-0.5">
