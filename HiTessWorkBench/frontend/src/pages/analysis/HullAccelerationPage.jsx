@@ -154,6 +154,27 @@ const convertSpeedValue = (value, fromUnit, toUnit) => {
 
 const fmt = (value, digits = 3) => Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '-';
 
+// 결과 카드 대표 수치: m/s²(Rule 원값)와 g(PSA 입력 단위)를 같은 크기로 위아래에 둔다(2026-12-11 요청).
+// g 는 반올림 오차를 줄이려 소수 셋째 자리(오차 최대 0.0005 g).
+function DualUnitValue({ ms, g, color }) {
+  const msNum = Number(ms);
+  const gNum = Number(g);
+  const row = (num, digits, unit) => (
+    <div className="flex items-end gap-1.5">
+      <span className={`text-3xl font-black ${color} leading-none tabular-nums`}>
+        {Number.isFinite(num) ? <AnimatedNumber value={num} digits={digits} /> : '-'}
+      </span>
+      <span className={`text-xl font-black ${color} leading-none`}>{unit}</span>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-2 mb-3">
+      {row(msNum, 2, 'm/s²')}
+      {row(gNum, 3, 'g')}
+    </div>
+  );
+}
+
 const formatResultInputValue = (key, value, ruleLengthMode) => {
   if (key === 'length' && ruleLengthMode === RULE_LENGTH_MODES.LBP) return 'LBP와 동일';
   return fmt(value, key === 'rho' ? 3 : 2);
@@ -1350,21 +1371,13 @@ export default function HullAccelerationPage() {
                               <div className={`absolute top-3 right-3 w-7 h-7 rounded-lg ${ac.accent} flex items-center justify-center`}>
                                 <span className="text-[11px] font-black text-white uppercase">{axis}</span>
                               </div>
-                              {/* 대표 수치 = g(PSA 입력 단위, 2026-12-11 요청). 반올림 오차를 줄이려 소수 셋째 자리(오차 최대 0.0005 g) */}
+                              {/* 대표 수치 = m/s² 와 g 를 같은 크기로 */}
                               <p className={`text-[11px] font-semibold mb-1 ${ac.color} uppercase tracking-wide`}>{ac.label} Envelope</p>
-                              {(() => {
-                                const gVal = Number.isFinite(Number(item.g)) ? Number(item.g) : Number(item.value) / gravityValue;
-                                return (
-                                  <div className="flex items-end gap-1.5 mb-3">
-                                    <span className={`text-3xl font-black ${ac.color} leading-none tabular-nums`}>{Number.isFinite(gVal) ? <AnimatedNumber value={gVal} digits={3} /> : '-'}</span>
-                                    <span className={`text-xl font-black ${ac.color} leading-none`}>g</span>
-                                  </div>
-                                );
-                              })()}
-                              {/* m/s² 원값 */}
-                              <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold mb-3 ${ac.badge}`}>
-                                {fmt(item.value, 2)} m/s²
-                              </div>
+                              <DualUnitValue
+                                ms={item.value}
+                                g={Number.isFinite(Number(item.g)) ? Number(item.g) : Number(item.value) / gravityValue}
+                                color={ac.color}
+                              />
                               {/* 메타 정보 */}
                               <div className="pt-3 border-t border-white/60 space-y-0.5">
                                 <p className="text-[11px] font-semibold text-slate-700 truncate">{getRuleDisplayLabel(item)}</p>
@@ -1437,16 +1450,9 @@ export default function HullAccelerationPage() {
                                   <div className={`absolute top-3 right-3 w-7 h-7 rounded-lg ${ac.accent} flex items-center justify-center`}>
                                     <span className="text-[11px] font-black text-white uppercase">{axis}</span>
                                   </div>
-                                  {/* 대표 수치 = g(PSA 입력 단위), 소수 셋째 자리 */}
+                                  {/* 대표 수치 = m/s² 와 g 를 같은 크기로 */}
                                   <p className={`text-[11px] font-semibold mb-1 ${ac.color} uppercase tracking-wide`}>{ac.label} · 최대</p>
-                                  <div className="flex items-end gap-1.5 mb-3">
-                                    <span className={`text-3xl font-black ${ac.color} leading-none tabular-nums`}>{Number.isFinite(gVal) ? <AnimatedNumber value={gVal} digits={3} /> : '-'}</span>
-                                    <span className={`text-xl font-black ${ac.color} leading-none`}>g</span>
-                                  </div>
-                                  {/* m/s² 원값 */}
-                                  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold mb-3 ${ac.badge}`}>
-                                    {fmt(value, 2)} m/s²
-                                  </div>
+                                  <DualUnitValue ms={value} g={gVal} color={ac.color} />
                                   {/* 메타 정보 */}
                                   <div className="pt-3 border-t border-white/60 space-y-0.5">
                                     <p className="text-[11px] font-semibold text-slate-700 truncate">{getRuleDisplayLabel(rule)}</p>
